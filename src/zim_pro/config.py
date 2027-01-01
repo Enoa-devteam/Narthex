@@ -1,6 +1,7 @@
 from pathlib import Path
+from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +14,8 @@ class Config(BaseSettings):
     state_dir: Path = Path("/state")
     host: str = "127.0.0.1"
     offline: bool = True
+    local_engine: Literal["lmstudio", "strata"] = "lmstudio"
+    strata_api_key: SecretStr = SecretStr("")
     local_port: int = Field(1234, ge=1, le=65535)
     local_model: str = ""
     local_key: str = ""

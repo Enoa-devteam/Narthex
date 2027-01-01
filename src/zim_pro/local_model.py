@@ -40,8 +40,8 @@ def failure(text: str, code: int = 0) -> Status:
     if any(s in lower for s in ("vocab", "tokenizer", "tokeniser")):
         return Status("vocabulary_missing", "Check the model's local vocabulary and tokenizer.")
     if "timeout" in lower or "timed out" in lower:
-        return Status("timeout", "LM Studio timed out. Check its load and retry.")
-    return Status("model_error", "Check the local model and its LM Studio logs.")
+        return Status("timeout", "Local model timed out. Check its load and retry.")
+    return Status("model_error", "Check the local model and its service logs.")
 
 
 def origin(cfg: Config) -> str:
@@ -70,14 +70,45 @@ def inspect_models(cfg: Config, data: dict) -> Status:
     return Status("alias_missing", "Instance absent or expired. Load the selected model again.")
 
 
+def auth(cfg: Config):
+    if cfg.local_engine == "strata" and (key := cfg.strata_api_key.get_secret_value()):
+        return {"Authorization": f"Bearer {key}"}
+    return {}
+
+
+async def _strata(client: httpx.AsyncClient, cfg: Config) -> Status:
+    # Never wake a lazy model as a side effect of listing instances.
+    health = await client.get(origin(cfg) + "/health")
+    if health.status_code != 200 or (data := health.json()).get("service") != "strata":
+        return Status("port_conflict", "Expected Strata on this port.")
+    if data.get("loaded") is not True:
+        return Status("unloaded", "Start the selected Strata model before evaluation.")
+    response = await client.get(origin(cfg) + "/v1/models", headers=auth(cfg))
+    if response.status_code in {401, 403}:
+        return Status("unauthorized", "Check the Strata credential.")
+    if response.status_code != 200:
+        return Status("port_conflict", "Strata model inventory unavailable.")
+    for entry in response.json()["data"]:
+        if entry["id"] != cfg.local_model or entry.get("owned_by") != "strata":
+            continue
+        if entry.get("alias_of", entry["id"]) != data.get("model"):
+            return Status("alias_conflict", "Instance differs from the loaded model.")
+        if entry["status"]["value"] != "loaded":
+            return Status("unloaded", "Strata model is not resident.")
+        return Status("ready", "Strata model ready.", entry.get("context_length"))
+    return Status("model_missing", "Selected model is absent from Strata.")
+
+
 async def probe(cfg: Config) -> Status:
     if not cfg.local_model:
-        return Status("unconfigured", "Set KIWIX_LOCAL_MODEL to a loaded LM Studio instance.")
+        return Status("unconfigured", "Set KIWIX_LOCAL_MODEL to a loaded local instance.")
     try:
         async with httpx.AsyncClient(
             trust_env=False, follow_redirects=False, timeout=min(5.0, cfg.local_timeout)
         ) as client:
             async with asyncio.timeout(min(5.0, cfg.local_timeout)):
+                if cfg.local_engine == "strata":
+                    return await _strata(client, cfg)
                 response = await client.get(origin(cfg) + "/api/v1/models")
         if response.status_code in (401, 403):
             return Status("unauthorized", "Check local LM Studio authentication.")
@@ -88,14 +119,16 @@ async def probe(cfg: Config) -> Status:
     except (TimeoutError, httpx.TimeoutException):
         return failure("timeout")
     except httpx.ConnectError:
-        return Status("unreachable", f"Start LM Studio on loopback port {cfg.local_port}.")
+        return Status("unreachable", f"Start the model service on loopback port {cfg.local_port}.")
     except (httpx.HTTPError, ValueError, TypeError, AttributeError, KeyError):
         pass
-    return Status("port_conflict", "Expected LM Studio native API. Check the port and service.")
+    return Status("port_conflict", "Expected the selected model API. Check the port and service.")
 
 
 async def prepare(cfg: Config, gpu: str, ttl: int) -> Status:
     """Opt in to starting the server and loading one already-installed model."""
+    if cfg.local_engine == "strata":
+        return await probe(cfg)
     if (
         not cfg.local_key
         or not cfg.local_model
