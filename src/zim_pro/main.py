@@ -24,6 +24,7 @@ from .library.archive_pool import ArchivePool
 from .library.scanner import Scanner
 from .monitor import Monitor, metrics, route_group
 from .network import Network
+from .offline import apply_policy
 from .queues import make_broker
 
 log = logging.getLogger(__name__)
@@ -44,9 +45,12 @@ def build_context(config: Config) -> Context:
         ) from exc
     db = Database(config.db_path)
     logs.setup(str(db.get_setting("log_level")), config.state_dir / "logs")
-    broker = make_broker(db, config.redis_url)
-    providers.migrate_single_provider(db)
-    providers.seed_free_providers(db)
+    broker = make_broker(db, None if config.offline else config.redis_url)
+    if config.offline:
+        db.local = config
+    else:
+        providers.migrate_single_provider(db)
+        providers.seed_free_providers(db)
     pool = ArchivePool()
     scanner = Scanner(db, pool, config.data_dir)
     events = EventBus()
@@ -90,13 +94,14 @@ def create_app(config: Config | None = None) -> FastAPI:
         try:
             result = await asyncio.to_thread(ctx.scanner.scan)
             log.info("library scanned: %s", result)
-            await ctx.downloads.start()
-            await ctx.builds.start()
-            await ctx.feeds.start()
-            assert ctx.monitor is not None
-            await ctx.monitor.start()
-            tasks.append(asyncio.create_task(scheduler.run(ctx)))
-            tasks.append(asyncio.create_task(send_logs(ctx)))
+            if not config.offline:
+                await ctx.downloads.start()
+                await ctx.builds.start()
+                await ctx.feeds.start()
+                assert ctx.monitor is not None
+                await ctx.monitor.start()
+                tasks.append(asyncio.create_task(scheduler.run(ctx)))
+                tasks.append(asyncio.create_task(send_logs(ctx)))
             async with mcp.session_manager.run():
                 yield
         finally:
@@ -111,7 +116,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 ctx.builds.stop,
                 ctx.downloads.stop,
             ):
-                if stopper is not None:
+                if not config.offline and stopper is not None:
                     try:
                         await stopper()
                     except Exception:
@@ -206,4 +211,6 @@ def create_app(config: Config | None = None) -> FastAPI:
                 raise HTTPException(404)
             return FileResponse(web_dir / "index.html", headers={"Cache-Control": "no-cache"})
 
+    if config.offline:
+        apply_policy(app)
     return app

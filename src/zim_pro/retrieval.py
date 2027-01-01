@@ -284,8 +284,13 @@ async def plan(
         reply = await asyncio.wait_for(complete(provider, model, messages), PLAN_SECONDS)
     except (AIError, TimeoutError) as exc:
         # Planning is a refinement: if the model cannot be asked, search with the question.
-        log.info("planning failed, searching with the question's words: %s", exc)
-        return plan_locally(question, history, note="Planned without the model.")
+        note = "Planned without the model."
+        if isinstance(exc, TimeoutError):
+            note = f"Planning timed out after {PLAN_SECONDS}s. Searching with the question."
+        elif provider.local is not None:
+            note = f"{exc} Searching with the question."
+        log.info("planning failed, searching with the question's words: %s", exc or note)
+        return plan_locally(question, history, note=note)
     parsed = parse_plan(reply, {b["id"] for b in books})
     if not parsed.queries:
         if re.fullmatch(r"\W*none\W*", split_reasoning(reply)[1] or reply, flags=re.I):

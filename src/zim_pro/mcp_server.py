@@ -179,6 +179,9 @@ def build_mcp(ctx: Context) -> MCPServer:
             if item["status"] == "update"
         ]
 
+    if ctx.config.offline:
+        return mcp
+
     @mcp.tool()
     async def start_update(book: str) -> str:
         """Start downloading the newest release of a book. Disabled unless enabled in settings."""

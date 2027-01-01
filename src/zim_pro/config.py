@@ -11,7 +11,15 @@ class Config(BaseSettings):
 
     data_dir: Path = Path("/data")
     state_dir: Path = Path("/state")
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
+    offline: bool = True
+    local_port: int = Field(1234, ge=1, le=65535)
+    local_model: str = ""
+    local_key: str = ""
+    local_timeout: float = Field(120, gt=0, le=1800)
+    local_context: int = Field(12288, ge=1024)
+    local_temperature: float = Field(0.1, ge=0, le=2)
+    local_reasoning: str = ""
     port: int = 8080
     admin_token: str | None = Field(default=None, min_length=1)
 

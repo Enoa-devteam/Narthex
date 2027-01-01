@@ -101,12 +101,12 @@ export default function Library() {
       {!books.data && !books.error && <Loading>Loading books…</Loading>}
       {books.data && shown.length === 0 && (
         <Empty title={books.data.length ? "No books match the filter" : "The library is empty"}>
-          {!books.data.length && (
+          {!books.data.length && (status.data?.offline ? "Copy .zim files to the data folder and restart or rescan." : (
             <>
               Add books from the <Link className="text-brand-600 underline" to="/catalog">catalog</Link>, or copy
               .zim files into the data folder.
             </>
-          )}
+          ))}
         </Empty>
       )}
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

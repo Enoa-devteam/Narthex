@@ -7,7 +7,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
-from .config import DEFAULT_SETTINGS
+from .config import DEFAULT_SETTINGS, Config
 
 log = logging.getLogger(__name__)
 
@@ -300,6 +300,7 @@ class Database:
     SCHEMA_VERSION = 2
 
     def __init__(self, path: Path | str):
+        self.local: Config | None = None
         self._conn: sqlite3.Connection | None = None
         self._lock = threading.RLock()
         self._tx_depth = 0
@@ -485,6 +486,25 @@ class Database:
             key = row["key"]
             if key in settings:
                 settings[key] = _loads(row["value"], settings[key], key)
+        if self.local is not None:
+            # Apply policy on read, leaving stored preferences intact for explicit online use.
+            settings.update(
+                ai_provider="narthex-local",
+                ai_model=self.local.local_model,
+                mcp_allow_writes=False,
+                web_mode="off",
+                web_provider="",
+                web_api_url="",
+                web_api_key="",
+                web_model="",
+                tts_mode="off",
+                tts_provider="",
+                feed_auto_sync=False,
+                vpn_change_ip=False,
+                vpn_control_url="",
+                build_proxy_enabled=False,
+                captcha_solver_enabled=False,
+            )
         return settings
 
     def get_setting(self, key: str) -> Any:

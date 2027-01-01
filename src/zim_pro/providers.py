@@ -21,6 +21,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from . import local_model
+from .config import Config
 from .db import Database
 from .monitor import metrics
 
@@ -81,6 +83,7 @@ class Provider:
     api_key: str
     # Off: kept with its key, but not offered in the model pickers or used for anything.
     enabled: bool = True
+    local: Config | None = None
 
     def public(self) -> dict[str, Any]:
         return {
@@ -140,10 +143,24 @@ def _row(row: dict[str, Any]) -> Provider:
 
 
 def list_providers(db: Database) -> list[Provider]:
+    if db.local is not None:
+        return [
+            Provider(
+                "narthex-local",
+                "LM Studio",
+                "lmstudio",
+                local_model.origin(db.local) + "/v1",
+                "",
+                local=db.local,
+            )
+        ]
     return [_row(r) for r in db.all("SELECT * FROM ai_providers ORDER BY created, name")]
 
 
 def get_provider(db: Database, provider_id: str) -> Provider | None:
+    if db.local is not None:
+        provider = list_providers(db)[0]
+        return provider if provider_id == provider.id else None
     row = db.one("SELECT * FROM ai_providers WHERE id = ?", (provider_id,))
     return _row(row) if row else None
 
@@ -241,6 +258,13 @@ def usable_models(provider: Provider, models: list[str]) -> list[str]:
 
 
 def _client(provider: Provider, base_url: str | None = None) -> httpx.AsyncClient:
+    if provider.local is not None:
+        return httpx.AsyncClient(
+            base_url=local_model.origin(provider.local) + "/v1/",
+            timeout=httpx.Timeout(provider.local.local_timeout, connect=5),
+            follow_redirects=False,
+            trust_env=False,
+        )
     headers = {"Authorization": f"Bearer {provider.api_key}"} if provider.api_key else {}
     return httpx.AsyncClient(
         base_url=(base_url or provider.base_url) + "/",
@@ -494,11 +518,24 @@ async def stream_chat(
     ok = False
     log.info("asking %s (%s)%s", provider.name, model, ", with web search" if web else "")
     try:
-        async for event in _stream_chat(provider, model, messages, web, max_tokens):
-            yield event
+        if provider.local is not None:
+            if model != provider.local.local_model or web:
+                raise AIError("Offline mode requires the selected local model.")
+            try:
+                async with asyncio.timeout(provider.local.local_timeout):
+                    async for event in _stream_chat(provider, model, messages, False, max_tokens):
+                        yield event
+            except (AIError, TimeoutError) as exc:
+                state = local_model.failure(
+                    "timeout" if isinstance(exc, TimeoutError) else str(exc)
+                )
+                raise AIError(f"{state.state}: {state.detail}") from exc
+        else:
+            async for event in _stream_chat(provider, model, messages, web, max_tokens):
+                yield event
         ok = True
     except (GeneratorExit, asyncio.CancelledError):
-        ok = True  # the reader stopped listening: not the provider's failure
+        log.info("Cancelled request to %s (%s)", provider.name, model)
         raise
     except AIError as exc:
         log.warning("%s (%s) failed: %s", provider.name, model, exc)
@@ -529,19 +566,24 @@ async def _stream_chat(
         "stream": True,
         "max_tokens": max_tokens,
     }
+    if provider.local is not None:
+        payload["temperature"] = provider.local.local_temperature
+        if provider.local.local_reasoning:
+            payload["reasoning_effort"] = provider.local.local_reasoning
     if web and provider.kind == "openrouter":
         payload["plugins"] = [{"id": "web"}]
     elif web and provider.kind == "openai":
         payload["web_search_options"] = {}
 
-    for attempt in range(MAX_RETRIES + 1):
+    retries = 0 if provider.local else MAX_RETRIES
+    for attempt in range(retries + 1):
         splitter = ReasoningSplitter()
         yielded = False
         try:
             async with _client(provider) as client:
                 async with client.stream("POST", "chat/completions", json=payload) as response:
                     if response.status_code != 200:
-                        if response.status_code in _RETRYABLE_STATUSES and attempt < MAX_RETRIES:
+                        if response.status_code in _RETRYABLE_STATUSES and attempt < retries:
                             await response.aread()
                             await asyncio.sleep(_retry_delay(attempt, response))
                             continue
@@ -573,7 +615,7 @@ async def _stream_chat(
                         yield event
                     return
         except (httpx.TimeoutException, httpx.ConnectError) as exc:
-            if not yielded and attempt < MAX_RETRIES:
+            if not yielded and attempt < retries:
                 await asyncio.sleep(_retry_delay(attempt))
                 continue
             raise _unreachable(provider, exc) from exc

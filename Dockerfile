@@ -17,6 +17,7 @@ COPY src/ src/
 RUN uv sync --frozen --no-dev
 COPY --from=web /web/dist /app/web
 VOLUME ["/data", "/state"]
+ENV KIWIX_HOST=0.0.0.0
 EXPOSE 8080
 # The first start scans the whole library before the server answers, hence the long grace.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=2m --retries=3 \

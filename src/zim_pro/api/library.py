@@ -48,6 +48,7 @@ def status(ctx: Context = Depends(get_context)) -> dict[str, Any]:
         "catalog_refreshed": ctx.db.get_meta("catalog_refreshed"),
         "catalog_error": ctx.db.get_meta("catalog_error"),
         "auth_required": bool(ctx.config.admin_token),
+        "offline": ctx.config.offline,
         "ai_configured": bool(settings["ai_provider"] and settings["ai_model"]),
         "ai_provider": settings["ai_provider"],
         "ai_model": settings["ai_model"],
