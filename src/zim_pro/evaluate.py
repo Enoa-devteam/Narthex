@@ -133,7 +133,7 @@ class Events:
         await self.app(scope, receive, capture)
 
 
-async def run_trial(app, case, books, mode, phase, smoke, gpu):
+async def run_trial(app, case, books, mode, phase, smoke, gpu, passages=False):
     events = Events(app)
     row = dict(
         id=case["id"],
@@ -153,7 +153,7 @@ async def run_trial(app, case, books, mode, phase, smoke, gpu):
     request = dict(question=case["question"], book=scope[0] if len(scope) == 1 else "", web="off")
     traced = "trace" in Question.model_fields
     if traced:
-        request["trace"] = "metadata"
+        request["trace"] = "passages" if passages else "metadata"
     with Resources(gpu) as meter:
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=events), base_url="http://testserver", trust_env=False
@@ -168,7 +168,9 @@ async def run_trial(app, case, books, mode, phase, smoke, gpu):
                     row["failure"] = (
                         state if re.fullmatch("[a-z_]+", state) else f"http_{response.status_code}"
                     )
-                await inspect_events(client, case, expected, row, events.frames, traced, smoke)
+                await inspect_events(
+                    client, case, expected, row, events.frames, traced, smoke, passages
+                )
             except Exception as exc:
                 row["failure"] = type(exc).__name__
                 row.setdefault("ms", elapsed(events.started))
@@ -178,7 +180,7 @@ async def run_trial(app, case, books, mode, phase, smoke, gpu):
     return row
 
 
-async def inspect_events(client, case, expected, row, frames, traced, smoke):
+async def inspect_events(client, case, expected, row, frames, traced, smoke, passages=False):
     starts = {}
     done = False
     generate = None
@@ -226,9 +228,17 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke):
     if traced:
         response = await client.get("/api/ai/chats/" + row["chat"] + "/traces")
         record = response.raise_for_status().json()[-1]
+        if passages:
+            if record["mode"] != "passages":
+                raise ValueError("Requested passages were not recorded")
+            row["trace"] = record
+        row["plan"] = record.get("plan")
         row["estimated_input_tokens"] = record.get("estimated_input_tokens")
         if record.get("plan", {}).get("local_fallback"):
             row["errors"].append("planner_fallback")
+        # The regression and acceptance banks ask about the collection, even on negatives.
+        if row["mode"] == "real" and not record["searches"]:
+            row["errors"].append("search_skipped")
         if any(s["mode"] in {"failed", "unreadable"} for s in record["searches"]):
             row["errors"].append("partial_search")
         row["read"] = [[c["book"], c["canonical"]] for c in record["candidates"] if c.get("read")]
@@ -243,6 +253,10 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke):
     if row["mode"] == "real" or smoke:
         cited = {int(n) for n in re.findall(r"\[(\d+)\]", row["answer"])}
         row["cited"] = sorted(cited)
+        if traced:
+            sent = {s["n"]: (s["book"], s["path"]) for s in record["sources"]}
+            if any(sent.get(n) != sources[n] for n in cited & sources.keys()):
+                row["errors"].append("citation_not_in_prompt")
         if expected and not cited:
             row["errors"].append("no_citation")
         if expected - {sources.get(n) for n in cited}:
@@ -265,8 +279,10 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke):
     phases["verify"] = elapsed(verify)
 
 
-async def execute(cases, books, cfg, mode, smoke=False, gpu=False):
+async def execute(cases, books, cfg, mode, smoke=False, gpu=False, passages=False):
     """Separate app/SQLite for each case, three distinct conversations in one app."""
+    if passages and "trace" not in Question.model_fields:
+        raise ValueError("Passage export requires retrieval tracing (#5)")
     results = []
     seen = set()
     for case in cases:
@@ -280,7 +296,7 @@ async def execute(cases, books, cfg, mode, smoke=False, gpu=False):
             async with app.router.lifespan_context(app):
                 startup = elapsed(start)
                 for phase in ("app_cold", "warm", "warm"):
-                    row = await run_trial(app, case, books, mode, phase, smoke, gpu)
+                    row = await run_trial(app, case, books, mode, phase, smoke, gpu, passages)
                     row["startup_ms"] = startup if phase == "app_cold" else 0
                     if chat := row.get("chat"):
                         if chat in seen:
@@ -363,9 +379,16 @@ async def evaluate(args):
         cache=args.cache,
         libzim=version("libzim"),
         gpu_sampling=args.gpu,
+        passages=args.passages,
     )
     rows = await execute(
-        [c for c in cases if c["category"] != "conflict"], books, cfg, args.mode, smoke, args.gpu
+        [c for c in cases if c["category"] != "conflict"],
+        books,
+        cfg,
+        args.mode,
+        smoke,
+        args.gpu,
+        args.passages,
     )
     if args.suite == "acceptance":
         with TemporaryDirectory() as tmp:
@@ -378,6 +401,7 @@ async def evaluate(args):
                 args.mode,
                 False,
                 args.gpu,
+                args.passages,
             )
     return dict(
         schema=1,
@@ -397,6 +421,11 @@ def main():
     parser.add_argument("--revision", required=True)
     parser.add_argument("--cache", default="unknown")
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument(
+        "--passages",
+        action="store_true",
+        help="Include private evidence text in the local report (requires #5)",
+    )
     parser.add_argument("--compare", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

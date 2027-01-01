@@ -96,3 +96,53 @@ async def test_strata_probe_checks_residency_and_never_wakes_lazy_models(monkeyp
     assert (await local_model.probe(cfg)).state == "model_missing"
     assert "local-secret" not in str(cfg)
     assert sum(r.method == "POST" for r in requests) == 1
+
+
+@pytest.mark.parametrize("passages", [False, True])
+async def test_diagnose_citation_outside_prompt_and_opt_in_export(passages):
+    record = dict(
+        mode="passages" if passages else "metadata",
+        searches=[dict(mode="fulltext")],
+        candidates=[dict(book="sample", canonical="A/water", read=True)],
+        plan={"queries": ["water"]},
+        sources=[dict(n=2, book="sample", path="A/index", body="private")],
+    )
+
+    def reply(request):
+        if request.url.path.endswith("/traces"):
+            return httpx.Response(200, json=[record])
+        assert request.url.path == "/content/sample/A/water"
+        return httpx.Response(200, content=b"Water")
+
+    frames = [
+        (0, "chat", {"id": "abc"}),
+        (1, "sources", {"sources": [dict(n=1, book="sample", path="A/water")]}),
+        (2, "delta", "Water [1]"),
+        (3, "done", {}),
+    ]
+    row = dict(mode="real", first_ms=None, failure=None, answer="", stages_ms={}, errors=[])
+    async with httpx.AsyncClient(
+        base_url="http://testserver", transport=httpx.MockTransport(reply)
+    ) as client:
+        await evaluate.inspect_events(
+            client, {"fields": {}}, {("sample", "A/water")}, row, frames, True, False, passages
+        )
+    assert row["errors"] == ["target_not_in_prompt", "citation_not_in_prompt"]
+    assert row["plan"] == record["plan"]
+    assert ("private" in str(row)) == passages
+    assert ("trace" in row) == passages
+
+
+@pytest.mark.parametrize("searches", [[], [dict(mode="fulltext", hits=0)]])
+async def test_negative_case_requires_a_search_even_when_no_fields_expected(searches):
+    record = dict(mode="metadata", candidates=[], sources=[], searches=searches)
+    frames = [(0, "chat", {"id": "abc"}), (1, "delta", "No evidence."), (2, "done", {})]
+    row = dict(
+        mode="real", first_ms=None, failure=None, answer="", stages_ms={}, errors=[], sources=[]
+    )
+    async with httpx.AsyncClient(
+        base_url="http://testserver",
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=[record])),
+    ) as client:
+        await evaluate.inspect_events(client, {"fields": {}}, set(), row, frames, True, False)
+    assert row["errors"] == ([] if searches else ["search_skipped"])
