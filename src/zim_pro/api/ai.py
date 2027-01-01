@@ -15,6 +15,7 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import ai, coverage, evidence, local_model, providers, retrieval, websearch
+from ..anchors import destinations
 from ..context import Context, get_context, require_admin
 from ..guard import INSTRUCTION, Review, collect, render, supplement
 from ..intent import analyse
@@ -332,6 +333,11 @@ def get_chat(chat_id: str, ctx: Context = Depends(get_context)) -> dict[str, Any
     for row in rows:
         msg = _message(row)
         evidence.restore(ctx.db, row["snapshots"], cache, msg)
+        if msg.get("evidence"):
+            verdict = next(
+                (s["verification"] for s in msg.get("steps", []) if "verification" in s), {}
+            )
+            destinations(msg.get("sources") or [], msg["evidence"], verdict)
         messages.append(msg)
     return {**chat, "messages": messages}
 
@@ -869,6 +875,16 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             draft = res
                     yield _event("status", "Checking the collection evidence…")
                     verdict = review.decide(question, draft, policy)
+                    anchors = destinations(
+                        [],
+                        [
+                            view
+                            for source in saved_sources
+                            if (view := evidence.snapshot(source, ctx.config.admin_token))
+                        ],
+                        verdict,
+                    )
+                    yield _event("anchors", anchors)
                     final = render(question, verdict, policy)
                     if small_talk:
                         final = "Hello! Ask me about your collection."

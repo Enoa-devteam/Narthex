@@ -6,10 +6,20 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from libzim.reader import Archive
 
+from ..anchors import highlight
 from ..context import Context, get_context
+from ..evidence import digest
 from ..library.article import markdown_url, to_markdown
-from ..library.reader import find_entry, main_path, random_path, read_article, resolve_redirects
+from ..library.reader import (
+    Article,
+    find_entry,
+    main_path,
+    random_path,
+    read_article,
+    resolve_redirects,
+)
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -186,12 +196,26 @@ def markdown(book_id: str, path: str, request: Request, ctx: Context = Depends(g
 def content(book_id: str, path: str, request: Request, ctx: Context = Depends(get_context)):
     """Serve one entry of a ZIM archive, as kiwix-serve does."""
     book, archive = _open(ctx, book_id)
+    page_id = request.query_params.get("nx_source")
+    fragment = request.query_params.get("nx_fragment")
+    if page_id is not None or fragment is not None:
+        # Open the physical file for this request. A pooled handle or stale DB row
+        # alone cannot establish that this is still the cited edition.
+        try:
+            archive = Archive(str(book["path"]))
+        except (RuntimeError, OSError, ValueError):
+            raise HTTPException(410, "原版资料已失效，请回到会话查看摘录。") from None
+        identity = {k: book[k] for k in ("uuid", "date", "language")}
+        if str(archive.uuid) != identity["uuid"] or page_id != digest(dict(identity, path=path)):
+            raise HTTPException(410, "馆藏版本或路径已更改，不能替代原版。请返回会话查看摘录。")
     try:
-        entry = find_entry(archive, path, request.url.query)
+        entry = find_entry(archive, path, "" if page_id else request.url.query)
     except (RuntimeError, OSError) as exc:
         ctx.pool.invalidate(book["path"])
         log.warning("entry lookup failed for %s/%s: %s", book_id, path, exc)
         raise HTTPException(503, "Book unavailable, try rescanning") from None
+    if page_id and (not entry or entry.is_redirect or entry.path != path):
+        raise HTTPException(410, "原文路径失效，请返回会话查看摘录。")
     if entry is None:
         raise HTTPException(404, f"{path} was not found in {book['title']}")
     if entry.is_redirect:
@@ -208,6 +232,10 @@ def content(book_id: str, path: str, request: Request, ctx: Context = Depends(ge
         page: bytes | None = None
         if mimetype.split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml"):
             page = bytes(item.content)
+            if fragment is not None:
+                page = highlight(Article(path, entry.title, mimetype, page), page_id, fragment)
+                if page is None:
+                    raise HTTPException(410, "无法核对原文片段，请返回会话查看摘录。")
             if not ctx.config.offline:
                 page = _with_storage_shim(page)
             size = len(page)
@@ -217,6 +245,8 @@ def content(book_id: str, path: str, request: Request, ctx: Context = Depends(ge
         raise HTTPException(503, "Book unavailable, try rescanning") from None
 
     version = f"{book['uuid']}/{book.get('size', '')}/{book.get('mtime', '')}"
+    if page_id:
+        version += f"/{page_id}/{fragment}"
     if ctx.config.offline:
         version += "/static"
     etag = (

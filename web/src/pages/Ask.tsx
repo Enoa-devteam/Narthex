@@ -14,9 +14,12 @@ import { tidyMarkdown } from "../lib/tidy";
 import { useAppScreen, useScrollLock, useTouch, useWide } from "../lib/viewport";
 import { MediaGallery, MediaStrip, type Media } from "../Media";
 import { bookOptions } from "../Scope";
+import { anchorLabel, anchorQuery, coverage, type Anchor } from "../lib/anchors";
 import { BookIcon, ErrorNote } from "../ui";
 
 interface Source {
+  anchor?: Anchor;
+  occurrence?: number;
   edition_status?: "original" | "archived" | "unverified";
   n: number;
   kind?: "library" | "web";
@@ -123,7 +126,7 @@ const ICONS = {
 };
 
 const isWeb = (source: Source) => source.kind === "web";
-const sourceLink = (source: Source) => (isWeb(source) ? (source.url ?? "#") : readUrl(source.book, source.path));
+const sourceLink = (source: Source) => (isWeb(source) ? (source.url ?? "#") : readUrl(source.book, source.path) + anchorQuery(source.anchor, source.occurrence));
 
 function SourceIcon({ source, size = 20 }: { source: Source; size?: number }) {
   if (isWeb(source)) {
@@ -166,7 +169,7 @@ function SourceLink({
       {children}
     </a>
   ) : (
-    <Link to={sourceLink(source)} className={className} {...hover}>
+    <Link title={source.anchor && anchorLabel(source.anchor, source.occurrence)} to={sourceLink(source)} className={className} {...hover}>
       {children}
     </Link>
   );
@@ -196,6 +199,9 @@ function SourceCard({ source, hot, onHover }: { source: Source; hot: boolean; on
         {source.title}
         {isWeb(source) && <Icon d={ICONS.external} className="ml-1 inline h-3 w-3 opacity-50" />}
       </span>
+        {source.anchor && <span className="mt-1 block text-xs text-brand-700 dark:text-brand-400">
+          {source.anchor.language} · {source.anchor.date} · {anchorLabel(source.anchor)}
+        </span>}
         {source.excerpt && <span className={`muted mt-1 text-xs leading-relaxed ${source.edition_status === "archived" ? "" : "line-clamp-3"}`}>{source.excerpt}</span>}
       </SourceLink>
       {/* Outside the link: a thumbnail opens the picture, not the article. */}
@@ -432,6 +438,7 @@ function Answer({
   onShowSources?: (sources: Source[], hot: number | null) => void;
 }) {
   const sources = message.sources ?? [];
+  const languages = coverage(sources);
   // Small models get Markdown wrong in predictable ways; repair it before showing it.
   const content = useMemo(
     () => tidyMarkdown(message.content, { streaming: !!message.pending, hasSources: sources.length > 0 }),
@@ -478,21 +485,27 @@ function Answer({
         </span>
         <div className="min-w-0 flex-1">
           {!!message.steps?.length && <Steps steps={message.steps} live={!!message.pending} />}
+          {languages && <div className="my-2 text-xs font-medium text-brand-700 dark:text-brand-400">{languages}</div>}
           {message.reasoning && <Thinking message={message} />}
           {content && (
             <div className={`answer text-base leading-7 ${message.pending ? "streaming" : ""}`}>
               <Markdown
                 remarkPlugins={[remarkGfm]}
                 components={{
-                  a: ({ href = "", children }) => {
+                  a: ({ href = "", children, node }) => {
                     const cited = href.startsWith("#cite-") ? sources.find((s) => s.n === +href.slice(6)) : undefined;
                     if (cited) {
+                      const before = node?.position?.start.offset ?? 0;
+                      // A single page may be cited once for the symbol and again for its number.
+                      const occurrence = (node?.position ? node.position.start.line : 1) - 1;
+                      const prior = content.split("\n").slice(0, occurrence).join("\n");
+                      const index = before ? prior.split("[" + cited.n + "]").length - 1 : 0;
                       return (
                         <SourceLink
-                          source={cited}
+                          source={{ ...cited, occurrence: index }}
                           className={`cite ${hot === cited.n ? "cite-hot" : ""}`}
                           onHover={setHot}
-                          onClick={onShowSources ? () => (onShowSources(sources, cited.n), false) : undefined}
+                          onClick={!cited.anchor && onShowSources ? () => (onShowSources(sources, cited.n), false) : undefined}
                         >
                           {children}
                         </SourceLink>
@@ -883,6 +896,9 @@ export default function Ask() {
             chats.reload();
           } else if (event === "status") patchLast((m) => ({ ...m, status: payload }));
           else if (event === "sources") patchLast((m) => ({ ...m, ...payload }));
+          else if (event === "anchors") patchLast(m => ({
+            ...m, sources: m.sources?.map(s => ({ ...s, anchor: payload[s.n] })),
+          }));
           else if (event === "delta") patchLast((m) => ({ ...m, content: m.content + payload }));
           else if (event === "step")
             patchLast((m) => {

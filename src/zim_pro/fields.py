@@ -30,7 +30,7 @@ def span(node, attr):
     return min(64, max(1, int(raw))) if raw.isdecimal() and len(raw) <= 3 else 1
 
 
-def grid(table):
+def grid(table, nodes=None):
     """Carry a cell through its covered rows and columns without consuming nested tables."""
     cells = {}
     for index, tr in enumerate(table.css("tr")[:512], 1):
@@ -49,6 +49,8 @@ def grid(table):
                 break
             value = "" if node.css_first("table") else text(node)[:360]
             for j in range(col, min(65, col + span(node, "colspan"))):
+                if nodes is not None:
+                    nodes[j] = node
                 cells[j] = (value, node.tag, index + span(node, "rowspan") - 1)
             col += span(node, "colspan")
         yield index, {k: v[:2] for k, v in sorted(cells.items())}
