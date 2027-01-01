@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .. import ai, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
+from ..intent import analyse
 from ..providers import AIError, Provider
 from ..trace import Trace
 from .library import SECRET_MASK
@@ -624,6 +625,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                 used = f"{provider.name} · {model}"
                 small_talk = ai.is_small_talk(question)
                 scope = retrieval.scope_books(ctx, body.book, body.category)
+                intent = analyse(question, scope)
+                scope = intent.restrict(scope)
                 if not small_talk:
                     yield begin("plan", "Working out what to search for")
                 plan = None
@@ -637,8 +640,13 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     else:
                         plan = res
                 assert plan is not None
+                if not small_talk and not plan and intent.needs_search():
+                    plan = retrieval.plan_locally(question, history, note="Local library request")
+                plan.books = [b for b in plan.books if any(row["id"] == b for row in scope)]
                 queries = plan.queries
                 focus = retrieval.choose_focus(plan, question, scope) if plan else []
+                if plan:
+                    await asyncio.to_thread(intent.enrich, ctx, focus, plan, trace)
                 if trace:
                     trace.plan(scope, focus, plan)
                 if not small_talk:
@@ -758,7 +766,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         detail=detail if sources else "",
                     )
                     web_mode = settings["web_mode"] if body.web != "off" else "off"
-                    wants_web = body.web == "on" or not enough
+                    wants_web = body.web == "on" or (not enough and not intent.search_languages)
                     if wants_web and web_mode == "api":
                         service = settings["web_service"]
                         via = {
