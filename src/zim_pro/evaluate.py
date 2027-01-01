@@ -208,6 +208,8 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke, pas
             row["answer"] = (row["answer"] if name == "delta" else "") + value
             if row["first_ms"] is None and value.strip():
                 row["first_ms"] = ms
+        elif name == "anchors":
+            row["anchors"] = value
         elif name == "verification":
             row["verification"] = value
         elif name == "error":
@@ -273,6 +275,32 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke, pas
             )
             if page.status_code != 200 or not page.content:
                 row["errors"].append("unreadable_citation")
+            if "anchors" in row:
+                anchor = row["anchors"].get(str(number))
+                if not anchor:
+                    row["errors"].append("unbound_citation")
+                    continue
+                for point in anchor["points"] or [{"locator": {"kind": "article"}}]:
+                    params = {"nx_source": anchor["page"]}
+                    located = point["locator"]["kind"] != "article"
+                    if located:
+                        params["nx_fragment"] = point["fragment"]
+                    opened = await client.get(
+                        f"/content/{quote(book, safe='')}/{quote(path)}", params=params
+                    )
+                    valid = opened.status_code == 200 and bool(opened.content)
+                    if located:
+                        valid = valid and b'id="narthex-passage"' in opened.content
+                    row.setdefault("citation_checks", []).append(
+                        {
+                            "n": number,
+                            "kind": point["locator"]["kind"],
+                            "valid": valid,
+                            "fragment": point.get("fragment"),
+                        }
+                    )
+                    if not valid:
+                        row["errors"].append("citation_location_failed")
         row["missing_fields"] = fields_missing(row["answer"], case["fields"])
         if row["missing_fields"]:
             row["errors"].append("missing_fields")
@@ -305,6 +333,7 @@ async def execute(cases, books, cfg, mode, smoke=False, gpu=False, passages=Fals
                             raise ValueError("Conversation reused")
                         seen.add(chat)
                     results.append(row)
+                    print(f"Completed {case['id']} {phase} in {row['ms']} ms", flush=True)
     return results
 
 
