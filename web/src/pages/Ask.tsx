@@ -748,6 +748,7 @@ export default function Ask() {
   const [text, setText] = useState("");
   const [scope, setScope] = useState("");
   const [web, setWeb] = useState(false);
+  const [supplement, setSupplement] = useState(false);
   const [webHint, setWebHint] = useState(false);
   const [picked, setPicked] = useState(() => {
     try {
@@ -839,6 +840,7 @@ export default function Ask() {
   const stream = async (body: Record<string, unknown>, seed: (all: Message[]) => Message[]) => {
     if (busyRef.current) return;
     busyRef.current = true;
+    setSupplement(false);
     const mine = ++run.current;
     const patchLast = (change: (message: Message) => Message) =>
       mine === run.current && setMessages((all) => [...all.slice(0, -1), change(all[all.length - 1])]);
@@ -854,7 +856,7 @@ export default function Ask() {
       const response = await fetch("/api/ai/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify({ chat_id: chatId ?? "", [kind || "category"]: value ?? "", provider, model, web: web ? "on" : "auto", ...body }),
+        body: JSON.stringify({ chat_id: chatId ?? "", [kind || "category"]: value ?? "", provider, model, web: web ? "on" : "off", allow_supplement: !web && supplement, ...body }),
         signal: controller.signal,
       });
       if (!response.ok || !response.body) {
@@ -968,6 +970,12 @@ export default function Ask() {
           <Link to="/search" className="ml-4 underline">Search the library</Link>
         </div>
       )}
+      {!web && (
+        <label className="muted mb-2 flex items-center justify-center gap-2 text-xs">
+          <input type="checkbox" checked={supplement} disabled={busy} onChange={(e) => setSupplement(e.target.checked)} />
+          仅本次允许模型补充（未经馆藏核实）
+        </label>
+      )}
       <div className="composer rounded-[1.75rem] border border-zinc-200 bg-white shadow-[0_2px_12px_-2px_rgb(0_0_0/0.08)] transition dark:border-zinc-700/80 dark:bg-zinc-900">
         <textarea
           ref={input}
@@ -999,7 +1007,7 @@ export default function Ask() {
                   ? "Internet search is not set up yet"
                   : web
                     ? "On: the internet is searched for every question"
-                    : "Off: the internet is searched only when your library has no good match"
+                    : "Off: answer from your library only"
               }
               className={`${PILL} ${web && webReady ? "bg-sky-100 text-sky-800 hover:bg-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:hover:bg-sky-900" : ""}`}
             >
