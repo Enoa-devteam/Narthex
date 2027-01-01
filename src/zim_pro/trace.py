@@ -69,6 +69,8 @@ class Trace:
             characters=len(body),
             sha256=hashlib.sha256(body.encode()).hexdigest(),
             truncated=truncated,
+            precision=source.precision,
+            locators=[r["locator"] for r in source.records if r["quote"] in body],
         )
         if self.mode == "passages":
             row["body"] = body

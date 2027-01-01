@@ -1,0 +1,213 @@
+"""Bounded, source-local field extraction. Coordinates are one-based logical HTML cells."""
+
+import re
+
+from .library.reader import clean_tree
+
+LABELS = {
+    "atomic_number": r"原子序[数數]|序[數数]|atomic number",
+    "group": r"(?:[元族]素)?族[号號]?|group",
+    "period": r"[周週]期|period",
+    "symbol": r"(?:元素|化[学學])?符[号號]|(?:chemical )?symbol",
+    "melting_point": r"熔[点點]|melting point",
+    "boiling_point": r"沸[点點]|boiling point",
+    "density": r"密度|density",
+    "mass": r"原子量|atomic (?:weight|mass)",
+    "date": r"日期|date",
+}
+TIME = re.compile(r"(?<!\d)(?:19|20)\d{2}(?:[-/.年]\d{1,2}(?:[-/.月]\d{1,2}日?)?)?")
+UNIT = re.compile(r"°[CF]|kg/m[³3]|g/cm[³3]|mg|kg|g|km|mm|cm|mol|m|K|°|%|Pa|人|吨|噸|千克|克")
+NUM = re.compile(r"[-+−]?\d+(?:\.\d+)?")
+MAX_FIELDS = 48
+
+
+def text(node):
+    return " ".join(node.text(separator=" ", strip=True).replace("\u200b", "").split())
+
+
+def span(node, attr):
+    raw = node.attributes.get(attr) or "1"
+    return min(64, max(1, int(raw))) if raw.isdecimal() and len(raw) <= 3 else 1
+
+
+def grid(table):
+    """Carry a cell through its covered rows and columns without consuming nested tables."""
+    cells = {}
+    for index, tr in enumerate(table.css("tr")[:512], 1):
+        parent = tr.parent
+        while parent and parent.tag != "table":
+            parent = parent.parent
+        if not parent or parent.mem_id != table.mem_id:
+            continue
+        col = 1
+        for node in tr.iter():
+            if node.tag not in ("td", "th"):
+                continue
+            while col in cells:
+                col += 1
+            if col > 64:
+                break
+            value = "" if node.css_first("table") else text(node)[:360]
+            for j in range(col, min(65, col + span(node, "colspan"))):
+                cells[j] = (value, node.tag, index + span(node, "rowspan") - 1)
+            col += span(node, "colspan")
+        yield index, {k: v[:2] for k, v in sorted(cells.items())}
+        cells = {k: v for k, v in cells.items() if v[2] > index}
+
+
+def parse_cell(label, raw, subject, where, when):
+    key = next(
+        (k for k, p in LABELS.items() if re.fullmatch(rf"(?:{p})(?:\s*[\(（/].*)?", label, re.I)),
+        None,
+    )
+    if not key or not raw:
+        return
+    if key == "symbol":
+        m = re.match(r"""["'“]?([A-Z][a-z]?)(?![a-zA-Z])""", raw)
+    elif key == "date":
+        m = TIME.match(raw)
+    else:
+        m = NUM.match(re.sub(r"^(?:group|period|第)\s*", "", raw, flags=re.I))
+    if not m:
+        return
+    value = m[1] if key == "symbol" else m[0]
+    unit = ""
+    if key not in ("date", "symbol", "group", "period", "atomic_number"):
+        suffix = re.sub(r"\s+", "", raw[m.end() :])
+        u = UNIT.match(suffix) or UNIT.search(label.replace("（", "(").partition("(")[2])
+        unit = u[0] if u else ""
+        if u and suffix.startswith(unit + "/"):
+            return
+    return dict(
+        subject=subject,
+        property=key,
+        value=value,
+        unit=unit,
+        when=when,
+        label=label,
+        raw=raw,
+        quote=f"{label} | {raw}",
+        locator=where,
+    )
+
+
+def table_records(table, number, section, subject):
+    headers = {}
+    for row, cells in grid(table):
+        if len(cells) < 2:
+            continue
+        first = cells[1][0]
+        if all(tag == "th" for _, tag in cells.values()):
+            headers = {col: val for col, (val, _) in cells.items()}
+            if len(set(headers.values())) == 1:
+                headers = {}
+            continue
+        name = (
+            first
+            if headers.get(1, "").casefold()
+            in ("name", "element", "subject", "名称", "名稱", "元素", "项目", "項目")
+            else subject
+        )
+        dated = next(
+            (
+                v
+                for c, (v, _) in cells.items()
+                if headers.get(c, "").casefold() in ("date", "year", "日期", "年份", "时间", "時間")
+            ),
+            "",
+        )
+        for col, (value, tag) in cells.items():
+            if col == 1 or tag == "th" or (not headers and col > 2):
+                continue
+            label = headers.get(col) or first
+            if (
+                cells[1][1] == "th"
+                and len(cells) == 2
+                and headers.get(1, "").casefold() not in ("name", "element", "元素")
+            ):
+                label = first
+            if not label:
+                continue
+            where = dict(kind="cell", section=section, table=number, row=row, column=col)
+            time = TIME.search(dated or label)
+            parts = [s.strip() for s in re.split("[·•]", label)]
+            values = [s.strip() for s in re.split("[·•]", value)]
+            if len(parts) != len(values):
+                continue
+            for field, raw in zip(parts, values, strict=True):
+                record = parse_cell(field, raw, name, where, time[0] if time else "")
+                if record:
+                    record["original"] = value
+                    if record["when"]:
+                        record["quote"] += " | " + record["when"]
+                    yield record
+
+
+def extract(article):
+    results = []
+    headings = {}
+    table = paragraph = 0
+    try:
+        root = clean_tree(article.content)
+        for node in root.css("h1,h2,h3,h4,h5,h6,table,p")[:800]:
+            if node.tag.startswith("h"):
+                level = int(node.tag[1])
+                headings = {k: v for k, v in headings.items() if k < level}
+                headings[level] = text(node)[:120]
+                continue
+            section = list(headings.values())
+            if node.tag == "table":
+                table += 1
+                for fact in table_records(node, table, section, article.title):
+                    results.append(fact)
+                    if len(results) >= MAX_FIELDS:
+                        break
+            else:
+                paragraph += 1
+                content = text(node)[:1600]
+                for key in ("atomic_number", "symbol", "group", "period"):
+                    label = LABELS[key]
+                    value = r"[A-Z][a-z]?(?![a-zA-Z])" if key == "symbol" else r"\d{1,3}(?!\d|\.\d)"
+                    pattern = rf"(?i:({label}))\s*(?:is |为|為|是|:|：)?\s*({value})"
+                    for m in re.finditer(pattern, content):
+                        if key == "atomic_number" and m[1] in ("序数", "序數"):
+                            continue
+                        quote = content[max(0, m.start() - 65) : m.end() + 36]
+                        results.append(
+                            dict(
+                                subject=article.title,
+                                property=key,
+                                value=m[2],
+                                label=m[1],
+                                raw=m[2],
+                                unit="",
+                                when="",
+                                quote=quote,
+                                locator=dict(
+                                    kind="paragraph",
+                                    section=section,
+                                    paragraph=paragraph,
+                                    start=m.start(),
+                                    end=m.end(),
+                                ),
+                            )
+                        )
+            if len(results) >= MAX_FIELDS:
+                break
+    except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
+        return [], "article"
+    return results[:MAX_FIELDS], "located" if results else "article"
+
+
+def enrich(item, article):
+    records, precision = extract(article)
+    item.update(records=records, precision=precision)
+    # Never place detached values into the model input. Pair each cell with its original label.
+    lines = []
+    for r in records:
+        if r["subject"] == article.title and r["locator"]["kind"] == "cell":
+            line = r["quote"]
+            if line not in lines and len(line) <= 100:
+                lines.append(line)
+    if lines:
+        item["excerpt"] = ("\n".join(lines[:8]) + "\n\n" + item["excerpt"])[:2400]
