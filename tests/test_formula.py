@@ -18,7 +18,7 @@ def test_located_formula(html, value):
     a = Article("x", "Example", "text/html", html.encode())
     item = dict(excerpt="summary")
     enrich(item, a)
-    fact = item["records"][0]
+    fact = next(r for r in item["records"] if r["property"] == "formula")
     assert fact["value"] == value and fact["property"] == "formula"
     assert fact == extract(a)[0][0]
     page = dict(
