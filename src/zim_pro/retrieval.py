@@ -31,6 +31,7 @@ from .library import search as zim_search
 from .library.article import media, source_url, to_markdown
 from .library.reader import read_article
 from .providers import AIError, Provider, complete, split_reasoning
+from .relevance import Relevance
 from .trace import Trace
 
 log = logging.getLogger(__name__)
@@ -558,6 +559,7 @@ def rank(
             trace.mark(candidate, shortlist=len(shortlist), reason="read_failure")
     best = max((c["score"] for c in shortlist), default=0) or 1.0
 
+    relevance = Relevance(policy.question) if policy else None
     read = []
     for candidate in shortlist:
         row = candidate["row"]
@@ -586,6 +588,13 @@ def rank(
         final = candidate["score"] / best + 2 * coverage + 0.7 * extra_coverage + 0.8 * on_topic
         if candidate.get("exact"):
             final += 1.5
+        if relevance:
+            boost, reason = relevance.score(article.title or candidate["title"], text)
+            if trace:
+                trace.mark(
+                    candidate, original_score=final, question_bonus=boost, question_match=reason
+                )
+            final += boost
         if trace:
             trace.mark(candidate, final_score=final, coverage=coverage, reason="source_limit")
         read.append(
