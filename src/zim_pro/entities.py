@@ -2,7 +2,7 @@
 
 import re
 
-from .clues import REQUEST_DESCRIPTION, consistent
+from .clues import REQUEST_DESCRIPTION, consistent, cues
 
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
@@ -119,8 +119,31 @@ def identity_evidence(question, fact):
     return consistent(question, quote, STOP)
 
 
+def supporting_families(question, fact, records):
+    """A literal family in a same-article infobox can complete a description."""
+    if fact.get("qualifier") != "lead" or REQUEST.search(question):
+        return
+    required = cues(question) - STOP
+    described = cues(fact["quote"])
+    if len(required & described) < 2 or not required - described:
+        return
+    for field in records:
+        if field["property"] != "family" or field["subject"] != fact["subject"]:
+            continue
+        if required - described <= cues(field["value"]) and consistent(
+            question, fact["quote"] + " " + field["value"], STOP
+        ):
+            yield field
+
+
 def promote(item, question):
     for fact in item["records"]:
-        if fact["property"] == "name" and identity_evidence(question, fact):
-            item["excerpt"] = (fact["quote"] + "\n" + item["excerpt"])[:2400]
+        if fact["property"] != "name":
+            continue
+        family = next(supporting_families(question, fact, item["records"]), None)
+        if family or identity_evidence(question, fact):
+            parts = [fact["quote"]]
+            if family:
+                parts.append(family["quote"])
+            item["excerpt"] = "\n".join([*parts, item["excerpt"]])[:2400]
             break

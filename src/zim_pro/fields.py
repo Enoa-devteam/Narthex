@@ -310,6 +310,15 @@ def extract(article, *, profiles=False):
                                 ),
                             )
                         )
+                        if (
+                            profiles
+                            and key in ("symbol", "atomic_number")
+                            and 65 < m.start() < 180
+                            and content.casefold().startswith(article.title.casefold())
+                            and not re.search(r"[。!?]|\.\s", content[: m.start()])
+                        ):
+                            # Preserve existing links and also retain a subject-inclusive span.
+                            results.insert(-1, dict(results[-1], quote=content[: m.end()]))
             if len(results) >= MAX_FIELDS:
                 break
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
@@ -333,6 +342,16 @@ def extract(article, *, profiles=False):
                 and atom_counts(f["value"]) in compositions
             )
         ]
+    if profiles:
+        # Family names must occur verbatim in the group cell. Never derive one
+        # from a group number or another article.
+        for field in tuple(results):
+            if field["property"] != "group" or field["locator"]["kind"] != "cell":
+                continue
+            raw = field["raw"]
+            family = re.fullmatch(r"(?:group\s*)?\d{1,2}\s*\(([\w -]{3,40})\)", raw, re.I)
+            if family and field["subject"] == article.title:
+                results.append(dict(field, property="family", value=family[1].strip(), quote=raw))
     return results[:MAX_FIELDS], "located" if results else "article"
 
 
@@ -350,7 +369,7 @@ def enrich(item, article):
             )
         ):
             line = r["quote"]
-            if line not in lines and len(line) <= 100:
+            if r["property"] != "family" and line not in lines and len(line) <= 100:
                 lines.append(line)
     if lines:
         item["excerpt"] = ("\n".join(lines[:8]) + "\n\n" + item["excerpt"])[:2400]

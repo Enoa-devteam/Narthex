@@ -31,6 +31,10 @@ synthetic artificial 人造 人工
 temperature 温度 溫度
 room 室温 室溫
 halogen 卤素 鹵素
+lanthanide 镧系 鑭系
+actinide 锕系 錒系
+alkali 碱金属 鹼金屬
+chalcogen 氧族
 noble 稀有 惰性
 atmosphere atmospheric 大气 大氣
 earth 地球
