@@ -49,17 +49,27 @@ def match_claim(claim, pages):
     page = next((p for p in pages if p["n"] == n), None)
     if not page or not page["edition"].get("uuid") or not claim.get("value"):
         return None
-    for fact in page["records"]:
+    bound = [f for f in page["records"] if f["quote"] in page["body"]][:12]
+    for fact in bound:
         if any(fact.get(k, "") != claim.get(k, "") for k in KEYS):
             continue
         quote = fact.get("quote", "")
         if not quote or quote not in page["body"] or NEGATED.search(quote):
             continue
-        if claim.get("quote", quote) != quote or not fact.get("locator"):
+        if (
+            claim.get("quote", quote) != quote
+            or not fact.get("locator")
+            or claim.get("locator", fact["locator"]) != fact["locator"]
+            or claim.get("source_id", source_id(page)) != source_id(page)
+        ):
             continue
         if fact["subject"] != page["title"] and fact["subject"] not in quote:
             continue
         identity = source_id(page)
+        if claim.get("fragment_id", digest([identity, fact["locator"], quote])) != digest(
+            [identity, fact["locator"], quote]
+        ):
+            continue
         return {
             **{k: fact.get(k, "") for k in KEYS},
             "n": n,
@@ -232,7 +242,16 @@ def adjudicate(question, pages, state, *, missing=()):
                 (" 中文" if lang in ("zh", "zho", "chi", "cmn") else " 英文") if zh else " " + lang
             )
         context = f" ({context.strip()})" if context.strip() else ""
-        lines.append(f"{subject} {label}{context} {value} {c['unit']}".strip() + f" [{n}]")
+        amount = f"{value} {c['unit']}".strip()
+        if c["property"] == "use":
+            sentence = (
+                f"{subject}可用于制造{amount}" if zh else f"{subject} is used in lamp filaments"
+            )
+        elif zh:
+            sentence = f"{subject}的{label}为 {amount}"
+        else:
+            sentence = f"The {label} of {subject} is {amount}"
+        lines.append(f"{sentence}{context} [{n}]" + ("。" if zh else "."))
     return dict(
         status=status,
         search=state,
