@@ -48,3 +48,28 @@ def test_same_article_condensed_notation_is_not_a_second_measurement():
         html = table + f"<p>Example has the chemical formula {phrase}.</p>"
         records, _ = extract(Article("x", "Example", "text/html", html.encode()))
         assert [fact["value"] for fact in records] == expected
+
+
+@pytest.mark.parametrize("notation", ["CH≡CH", "CH = CH", "R2CH2", "CH - CH3", "CH+"])
+def test_do_not_promote_incomplete_or_generic_expression(notation):
+    html = f"<p>Example has the formula {notation}.</p>"
+    assert not extract(Article("x", "Example", "text/html", html.encode()))[0]
+
+
+def test_grouped_formula_composition_and_invalid_parentheses():
+    from zim_pro.fields import atom_counts
+
+    assert atom_counts("Ca(NO3)2") == atom_counts("CaN2O6")
+    assert atom_counts("Al2(SO4)3") == atom_counts("Al2S3O12")
+    assert atom_counts("C(CH3)4") != atom_counts("C4H12")
+    assert atom_counts("C)O(") is None
+    assert atom_counts("C((H)2)2") == atom_counts("CH4")
+
+
+def test_labeled_formula_after_lead_preserves_table_location():
+    html = (
+        "<p>Example has formula Ca(NO3)2.</p>"
+        "<table><tr><th>Formula</th><td>CaN2O6</td></tr></table>"
+    )
+    records, _ = extract(Article("x", "Example", "text/html", html.encode()))
+    assert [(r["value"], r["locator"]["kind"]) for r in records] == [("CaN2O6", "cell")]

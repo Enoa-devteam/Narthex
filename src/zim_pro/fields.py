@@ -60,10 +60,22 @@ def grid(table, nodes=None):
         cells = {k: v for k, v in cells.items() if v[2] > index}
 
 
+ELEMENTS = set(
+    """
+H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr
+Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm
+Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No
+Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og D T
+""".split()
+)
+
+
 def formula_value(raw):
     # Preserve charge and hydration separators. Reject prose and detached footnotes.
     compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", raw))
     if len(compact) > 96 or not re.fullmatch(r"(?:[A-Z][a-z]?|\d|[()·])+[+−-]?", compact):
+        return ""
+    if not set(re.findall(r"[A-Z][a-z]?", compact)) <= ELEMENTS:
         return ""
     if compact.count("(") != compact.count(")") or not re.match("[A-Z(]", compact):
         return ""
@@ -71,13 +83,29 @@ def formula_value(raw):
 
 
 def atom_counts(value):
-    """Only simple neutral formulae. Do not infer bonds, charges or structural identity."""
-    if not re.fullmatch(r"(?:[A-Z][a-z]?\d{0,4})+", value):
-        return None
-    counts = Counter()
-    for atom, amount in re.findall(r"([A-Z][a-z]?)(\d*)", value):
-        counts[atom] += int(amount or 1)
-    return counts
+    """Compare composition only, within one article. Do not infer structural identity."""
+    stack = [Counter()]
+    pos = 0
+    for match in re.finditer(r"([A-Z][a-z]?|[()])(\d{0,4})", value):
+        token, raw = match.groups()
+        count = int(raw or 1)
+        if pos != match.start() or not count:
+            return None
+        pos = match.end()
+        if token == "(":
+            if raw or len(stack) >= 8:
+                return None
+            stack.append(Counter())
+        elif token == ")":
+            if len(stack) == 1 or not stack[-1]:
+                return None
+            for atom, n in stack.pop().items():
+                stack[-1][atom] += count * n
+        else:
+            stack[-1][token] += count
+    if pos == len(value) and len(stack) == 1 and stack[0]:
+        return stack[0]
+    return None
 
 
 def parse_cell(label, raw, subject, where, when):
@@ -230,6 +258,9 @@ def extract(article):
                         r"([A-Z(][A-Za-z₀-₉0-9()·]*(?:\s+[A-Z₀-₉0-9()][a-z]?(?![a-z])[A-Za-z₀-₉0-9()·]*)*)",
                         content[:240],
                     )
+                    # Do not turn the prefix of a bond expression into a complete formula.
+                    if match and re.match(r"\s*[≡≣=∼~\-–−+#/·⁻⁺]", content[match.end() :]):
+                        match = None
                     if match and not re.search(
                         r"[。；;]|不是|不为|\bnot\b", content[: match.start()]
                     ):
@@ -241,15 +272,7 @@ def extract(article):
                             end=match.end(),
                         )
                         fact = parse_cell(match[1], match[2], article.title, loc, "")
-                        if fact and not any(
-                            previous["property"] == "formula"
-                            and previous["subject"] == article.title
-                            and previous["locator"]["kind"] == "cell"
-                            and not previous["when"]
-                            and (counts := atom_counts(previous["value"]))
-                            and counts == atom_counts(fact["value"])
-                            for previous in results
-                        ):
+                        if fact and atom_counts(fact["value"]):
                             fact["quote"] = content[: match.end()]
                             results.append(fact)
                 for key in ("atomic_number", "symbol", "group", "period"):
@@ -283,6 +306,25 @@ def extract(article):
                 break
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
         return [], "article"
+    # Prefer the labeled value within one source, independent of DOM order.
+    compositions = [
+        atom_counts(f["value"])
+        for f in results
+        if f["property"] == "formula"
+        and f["subject"] == article.title
+        and f["locator"]["kind"] == "cell"
+        and not f["when"]
+    ]
+    if compositions:
+        results = [
+            f
+            for f in results
+            if not (
+                f["property"] == "formula"
+                and f["locator"]["kind"] == "paragraph"
+                and atom_counts(f["value"]) in compositions
+            )
+        ]
     return results[:MAX_FIELDS], "located" if results else "article"
 
 
