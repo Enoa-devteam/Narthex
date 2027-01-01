@@ -147,8 +147,8 @@ def list_providers(db: Database) -> list[Provider]:
         return [
             Provider(
                 "narthex-local",
-                "LM Studio",
-                "lmstudio",
+                "Strata" if db.local.local_engine == "strata" else "LM Studio",
+                db.local.local_engine,
                 local_model.origin(db.local) + "/v1",
                 "",
                 local=db.local,
@@ -261,6 +261,7 @@ def _client(provider: Provider, base_url: str | None = None) -> httpx.AsyncClien
     if provider.local is not None:
         return httpx.AsyncClient(
             base_url=local_model.origin(provider.local) + "/v1/",
+            headers=local_model.auth(provider.local),
             timeout=httpx.Timeout(provider.local.local_timeout, connect=5),
             follow_redirects=False,
             trust_env=False,
