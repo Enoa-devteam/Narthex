@@ -598,6 +598,9 @@ def rank(
                 "excerpt": excerpt,
                 "coverage": coverage,
                 "article": article,
+                "_focus_text": text
+                if policy and (policy.requested or FILAMENT.search(policy.question))
+                else "",
             }
         )
 
@@ -614,7 +617,7 @@ def rank(
                     trace.mark(item["_candidate"], reason="disambiguation")
                 continue
             if (policy.requested or FILAMENT.search(policy.question)) and policy.relevant(item):
-                policy.focus_excerpt(item, to_markdown(item["article"]))
+                policy.focus_excerpt(item, item["_focus_text"])
             usable.append(item)
         ordered = policy.prioritize(usable, candidates)
     floor = KEEP_SHARE * ordered[0]["score"] if ordered else 0.0
@@ -635,6 +638,7 @@ def rank(
             continue
         seen.add(fingerprint)
         per_book[book_id] = per_book.get(book_id, 0) + 1
+        item.pop("_focus_text", None)
         candidate = item.pop("_candidate")
         chosen.append(item)
         if trace:
