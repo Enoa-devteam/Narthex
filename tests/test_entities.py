@@ -40,3 +40,11 @@ def test_compound_not_element_and_chinese_alias():
     q = "“青石”的化学符号是什么？"
     a = page("甲矿", "<table><tr><td>别名：青石</td></tr></table>", q)
     assert adjudicate(q, [a], "searched")["status"] == "supported"
+
+
+def test_single_han_subject_after_an_imperative():
+    from zim_pro.intent import matches
+
+    assert [word for word, _ in matches("请给出硅的原子序数")] == ["硅"]
+    assert [word for word, _ in matches("列出氦的英文名称")] == ["氦"]
+    assert not list(matches("请给出金属的分类，列出铁路的历史"))

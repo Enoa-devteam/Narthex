@@ -127,7 +127,10 @@ def matches(text):
             elif len(word) == 1:
                 # Require a boundary or a grammatical cue on BOTH sides. Keep
                 # longer aliases intact, e.g. 水银 must never also identify 银.
-                left = r"(?<![\u3400-\u9fff])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
+                left = (
+                    r"(?<![\u3400-\u9fff])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
+                    r"|(?<=给出)|(?<=給出)|(?<=列出)|(?<=查询)|(?<=查詢)|(?<=查证)|(?<=查證)"
+                )
                 right = r"(?![\u3400-\u9fff])|(?=元素|原子|化学|符号|[的在和与及是])"
                 pattern = rf"(?:{left}){term}(?:{right})"
             else:
