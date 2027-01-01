@@ -27,6 +27,7 @@ from .library import search as zim_search
 from .library.article import media, source_url, to_markdown
 from .library.reader import read_article
 from .providers import AIError, Provider, complete, split_reasoning
+from .trace import Trace
 
 log = logging.getLogger(__name__)
 
@@ -376,6 +377,7 @@ def search_books(
     relax: bool = False,
     cancel: threading.Event | None = None,
     deadline: float | None = None,
+    trace: Trace | None = None,
 ) -> int:
     """Run each ``(query, weight)`` in each book, adding what is found to ``candidates``.
 
@@ -392,6 +394,8 @@ def search_books(
         try:
             archive = ctx.pool.get(row["path"])
         except Exception as exc:
+            if trace:
+                trace.search(row["id"], "", "", 0, "unreadable", 0)
             log.warning("Skipping unreadable book %s (%s): %s", row["id"], row["path"], exc)
             continue
         for query, weight in queries:
@@ -409,8 +413,14 @@ def search_books(
                 except AttributeError as exc:
                     raise AIError("The ZIM search API failed. Check the installed libzim.") from exc
                 except Exception as exc:
+                    if trace:
+                        trace.search(row["id"], query, attempt, weight, "failed", 0)
                     log.warning("Search failed in book %s for %r: %s", row["id"], attempt, exc)
                     break
+                if trace:
+                    trace.search(
+                        row["id"], query, attempt, weight, found["mode"], len(found["results"])
+                    )
                 if not found["results"]:
                     continue
                 factor = weight * (0.5 if found["mode"] != "fulltext" else 1.0)
@@ -501,6 +511,7 @@ def rank(
     focus_ids: set[str],
     max_sources: int,
     single_book: bool = False,
+    trace: Trace | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Read the most promising candidates and keep the passages that cover the subject best.
 
@@ -508,6 +519,8 @@ def rank(
     """
     terms = {word for query in the_plan.queries for word in query.split()}
     extra = {word for term in the_plan.keywords for word in term.split()} - terms
+    if trace:
+        trace.initial(candidates, CANDIDATES, None if single_book else SHORTLIST_PER_BOOK)
     for candidate in candidates.values():
         title_words = set(_tokenize(candidate["title"]))
         candidate["score"] *= 1 + 0.5 * len((terms | extra) & title_words) / max(1, len(terms))
@@ -517,14 +530,22 @@ def rank(
             candidate["score"] *= 0.4  # a translation of an article that is also here in full
     shortlist: list[dict[str, Any]] = []
     taken: dict[str, int] = {}
-    for candidate in sorted(candidates.values(), key=lambda c: -c["score"]):
+    for pos, candidate in enumerate(sorted(candidates.values(), key=lambda c: -c["score"]), 1):
+        if trace:
+            trace.mark(candidate, weighted_rank=pos, weighted_score=candidate["score"])
+        if len(shortlist) >= CANDIDATES:
+            if trace:
+                continue
+            break
         book_id = candidate["row"]["id"]
         if not single_book and taken.get(book_id, 0) >= SHORTLIST_PER_BOOK:
+            if trace:
+                trace.mark(candidate, reason="book_read_limit")
             continue  # one book must not fill the reading list on its own
         taken[book_id] = taken.get(book_id, 0) + 1
         shortlist.append(candidate)
-        if len(shortlist) >= CANDIDATES:
-            break
+        if trace:
+            trace.mark(candidate, shortlist=len(shortlist), reason="read_failure")
     best = shortlist[0]["score"] if shortlist else 1.0
 
     read = []
@@ -537,6 +558,8 @@ def rank(
             continue
         if article is None or not article.mimetype.startswith("text/html"):
             continue
+        if trace:
+            trace.mark(candidate, read=True, canonical=article.path, reason="empty")
         coverage, extra_coverage, excerpt = _passages(to_markdown(article), terms, extra)
         if not excerpt.strip():
             continue
@@ -545,8 +568,11 @@ def rank(
         title_words = set(keywords(article.title or candidate["title"]))
         on_topic = len(title_words & (terms | extra)) / max(1, len(title_words))
         final = candidate["score"] / best + 2 * coverage + 0.7 * extra_coverage + 0.8 * on_topic
+        if trace:
+            trace.mark(candidate, final_score=final, coverage=coverage, reason="source_limit")
         read.append(
             {
+                "_candidate": candidate,
                 "score": final,
                 "row": row,
                 "path": article.path,
@@ -564,16 +590,27 @@ def rank(
     floor = KEEP_SHARE * ordered[0]["score"] if ordered else 0.0
     for item in ordered:
         if item["score"] < floor and len(chosen) >= MIN_SOURCES:
+            if trace:
+                trace.mark(item["_candidate"], reason="below_floor")
+                continue
             break
         # One article per title: editions of a book (maxi, nopic) and mirrors of Wikipedia
         # carry the same text, and repeats would crowd out other sources.
         fingerprint = item["title"].strip().lower()
         book_id = item["row"]["id"]
         if fingerprint in titles or (not single_book and per_book.get(book_id, 0) >= PER_BOOK):
+            if trace:
+                trace.mark(
+                    item["_candidate"],
+                    reason="duplicate_title" if fingerprint in titles else "book_source_limit",
+                )
             continue
         titles.add(fingerprint)
         per_book[book_id] = per_book.get(book_id, 0) + 1
+        candidate = item.pop("_candidate")
         chosen.append(item)
+        if trace:
+            trace.mark(candidate, reason="selected", source=len(chosen))
         if len(chosen) >= max_sources:
             break
     for item in chosen:
