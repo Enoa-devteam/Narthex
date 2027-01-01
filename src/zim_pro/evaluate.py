@@ -367,19 +367,23 @@ async def evaluate(args):
     smoke = args.suite == "smoke"
     if smoke and args.mode != "fixed":
         raise ValueError("Smoke tests use a mock only")
-    if args.suite == "acceptance" and args.mode != "real":
+    if args.suite in ("acceptance", "acceptance45") and args.mode != "real":
         raise ValueError("Independent cases have no frozen planner output")
     data = Path("tests/fixtures") if smoke else args.data
     if not data or not data.is_dir():
         raise ValueError("Supply --data with the two chemistry archives")
     cases, books, protocol = load_cases(args.bank, args.suite, data)
-    if args.suite == "acceptance":
-        from benchmarks.bank import ROOT, load, make_conflicts, validate
+    if args.suite in ("acceptance", "acceptance45"):
+        from benchmarks.bank import ROOT, load, make_conflicts, validate, validate45
 
         if args.bank.resolve() != ROOT:
             raise ValueError("Acceptance requires the matching checked-out bank")
-        validate(load("regression"), cases)
-        protocol["synthetic_cases"] = load("conflicts")
+        if args.suite == "acceptance45":
+            protocol["synthetic_cases"] = load("conflicts45")
+            validate45(cases, protocol["synthetic_cases"])
+        else:
+            validate(load("regression"), cases)
+            protocol["synthetic_cases"] = load("conflicts")
     cfg = Config(
         _env_file=None, offline=True, data_dir=data.resolve(), admin_token=None, redis_url=None
     )
@@ -421,10 +425,10 @@ async def evaluate(args):
         args.gpu,
         args.passages,
     )
-    if args.suite == "acceptance":
+    if args.suite in ("acceptance", "acceptance45"):
         with TemporaryDirectory() as tmp:
             cfg.data_dir = Path(tmp)
-            make_conflicts(cfg.data_dir)
+            make_conflicts(cfg.data_dir, protocol["synthetic_cases"])
             rows += await execute(
                 [c for c in cases if c["category"] == "conflict"],
                 books,
@@ -445,7 +449,9 @@ async def evaluate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=["smoke", "regression", "acceptance"], default="smoke")
+    parser.add_argument(
+        "--suite", choices=["smoke", "regression", "acceptance", "acceptance45"], default="smoke"
+    )
     parser.add_argument("--mode", choices=["fixed", "real"], default="fixed")
     parser.add_argument("--bank", type=Path, default=Path("benchmarks"))
     parser.add_argument("--data", type=Path)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from zim_pro.eval_report import fields_missing
 
-from .bank import COUNTS, PROTOCOL, load
+from .bank import COUNTS, PROTOCOL, load, validate45
 
 
 def trial_flags(case, row, archives):
@@ -56,13 +56,19 @@ def trial_flags(case, row, archives):
 
 
 def aggregate(report):
-    cases = load("acceptance")
-    protocol = dict(PROTOCOL, synthetic_cases=load("conflicts"))
     conditions = report["conditions"]
+    suite = conditions["suite"]
+    if suite not in ("acceptance", "acceptance45"):
+        raise ValueError("Require a matching real acceptance replay with --passages")
+    cases = load(suite)
+    protocol = dict(
+        PROTOCOL, synthetic_cases=load("conflicts45" if suite == "acceptance45" else "conflicts")
+    )
+    if suite == "acceptance45":
+        validate45(cases, protocol["synthetic_cases"])
     fingerprint = hashlib.sha256(json.dumps([protocol, cases], sort_keys=True).encode()).hexdigest()
     if (
         conditions["mode"] != "real"
-        or conditions["suite"] != "acceptance"
         or not conditions.get("passages")
         or conditions["corpus"] != fingerprint
         or conditions["snapshots"] != PROTOCOL["archives"]
@@ -71,6 +77,8 @@ def aggregate(report):
     grouped = defaultdict(list)
     chats = set()
     for r in report["trials"]:
+        if suite == "acceptance45" and not r.get("chat"):
+            raise ValueError("Missing independent session")
         if chat := r.get("chat"):
             if chat in chats:
                 raise ValueError("Conversation was reused")
