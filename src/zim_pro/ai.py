@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from .providers import AIError, split_reasoning
 from .retrieval import is_small_talk, keywords
+from .trace import Trace
 
 __all__ = ["AIError", "Source", "is_small_talk", "keywords"]
 
@@ -115,7 +116,7 @@ def _fit_history(history: list[dict[str, str]], budget_tokens: int) -> list[dict
     return kept
 
 
-def _format_sources(sources: list[Source], budget_tokens: int) -> str:
+def _format_sources(sources: list[Source], budget_tokens: int, trace: Trace | None = None) -> str:
     """Format sources in <source> delimiters, trimming or dropping trailing ones to fit budget."""
     if not sources:
         return "(The search found nothing relevant.)"
@@ -137,9 +138,14 @@ def _format_sources(sources: list[Source], budget_tokens: int) -> str:
             if max_chars < 120 and blocks:
                 break
             body = body[: max(60, max_chars)].rstrip() + "…"
+        if trace:
+            trace.input(s, body, body_tokens > remaining)
         block = f"{header}{body}{footer}"
         blocks.append(block)
         used += estimate_tokens(block) + 2
+    if trace:
+        trace.data["omitted_for_budget"] = [s.n for s in sources[len(blocks) :]]
+        trace.data["source_budget_tokens"] = budget_tokens
     return "\n\n".join(blocks) if blocks else "(The search found nothing relevant.)"
 
 
@@ -158,6 +164,7 @@ def build_messages(
     sources: list[Source] | None,
     instructions: str = "",
     max_input_tokens: int = DEFAULT_INPUT_TOKENS,
+    trace: Trace | None = None,
 ) -> list[dict[str, str]]:
     """The prompt for the answer; ``sources`` is None when no search was made."""
     if sources is None:
@@ -175,9 +182,15 @@ def build_messages(
     # Give sources priority (up to 70% of remaining budget, or more if history is short).
     history_tokens = sum(estimate_tokens(m["content"]) + 4 for m in history)
     source_budget = max(int(available * 0.7), available - history_tokens)
-    listing = _format_sources(sources, source_budget)
+    listing = _format_sources(sources, source_budget, trace)
+    if trace:
+        trace.data["estimated_input_tokens"] = fixed + estimate_tokens(listing)
     history_budget = available - estimate_tokens(listing)
     kept_history = _fit_history(history, history_budget)
+    if trace:
+        trace.data["estimated_input_tokens"] += sum(
+            estimate_tokens(m["content"]) + 4 for m in kept_history
+        )
     return [
         {"role": "system", "content": sys_msg},
         *kept_history,

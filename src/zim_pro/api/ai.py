@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .. import ai, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
 from ..providers import AIError, Provider
+from ..trace import Trace
 from .library import SECRET_MASK
 
 log = logging.getLogger(__name__)
@@ -232,6 +233,7 @@ class Question(BaseModel):
     model: str = ""
     # "auto" searches the web only when the library has no good match; "on" always does.
     web: str = "auto"
+    trace: Literal["off", "metadata", "passages"] = "off"
 
 
 def _event(name: str, data: Any) -> str:
@@ -319,6 +321,26 @@ def get_chat(chat_id: str, ctx: Context = Depends(get_context)) -> dict[str, Any
         raise HTTPException(404, "No such chat")
     rows = ctx.db.all("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,))
     return {**chat, "messages": [_message(row) for row in rows]}
+
+
+@router.get("/chats/{chat_id}/traces")
+def get_traces(chat_id: str, ctx: Context = Depends(get_context)):
+    rows = ctx.db.all(
+        "SELECT message_id,payload FROM retrieval_traces JOIN chat_messages "
+        "ON message_id=id WHERE chat_id=? ORDER BY message_id",
+        (chat_id,),
+    )
+    return [{"message_id": r["message_id"], **json.loads(r["payload"])} for r in rows]
+
+
+@router.delete("/chats/{chat_id}/traces")
+def delete_traces(chat_id: str, ctx: Context = Depends(get_context)):
+    removed = ctx.db.execute(
+        "DELETE FROM retrieval_traces WHERE message_id IN "
+        "(SELECT id FROM chat_messages WHERE chat_id=?)",
+        (chat_id,),
+    ).rowcount
+    return {"deleted": removed}
 
 
 class ChatPatch(BaseModel):
@@ -491,6 +513,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
         status = await local_model.probe(ctx.config)
         if status.state != "ready":
             raise HTTPException(503, f"{status.state}: {status.detail} Search is still available.")
+    if body.trace != "off" and not ctx.config.offline:
+        raise HTTPException(403, "Tracing requires offline mode")
     question = body.question.strip()
     chat = ctx.db.one("SELECT id, title FROM chats WHERE id = ?", (body.chat_id,))
     if body.chat_id and chat is None:
@@ -527,6 +551,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
         # What the app did to answer, in order: each search it ran, shown like a tool call.
         steps: list[dict[str, Any]] = []
         started: dict[int, float] = {}
+        trace = Trace(body.trace) if body.trace != "off" else None
         cancel_event = threading.Event()
 
         def begin(tool: str, title: str, **fields: Any) -> str:
@@ -614,6 +639,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                 assert plan is not None
                 queries = plan.queries
                 focus = retrieval.choose_focus(plan, question, scope) if plan else []
+                if trace:
+                    trace.plan(scope, focus, plan)
                 if not small_talk:
                     if plan:
                         yield finish(
@@ -651,6 +678,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             candidates,
                             True,
                             cancel_event,
+                            trace=trace,
                         )
                     ):
                         if ping:
@@ -684,6 +712,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                                 False,
                                 cancel_event,
                                 time.monotonic() + retrieval.REST_DEADLINE_SECONDS,
+                                trace=trace,
                             )
                         ):
                             if ping:
@@ -710,6 +739,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             focus_ids,
                             settings["ai_max_sources"],
                             len(scope) == 1,
+                            trace=trace,
                         )
                     ):
                         if ping:
@@ -810,7 +840,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                 else:
                     yield _event("status", "Writing the answer…")
                     messages = ai.build_messages(
-                        question, history, sources, settings["ai_instructions"]
+                        question, history, sources, settings["ai_instructions"], trace=trace
                     )
                     attempts = [(provider, model), *_fallback_candidates(ctx, provider)]
                     last_exc: AIError | None = None
@@ -866,12 +896,23 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                 json.dumps(queries),
                 error,
                 used or None,
-                "".join(thinking).strip() or None,
+                None if trace else "".join(thinking).strip() or None,
                 thought["seconds"]
                 if thought["seconds"] is not None or thought["start"] is None
                 else round(time.monotonic() - thought["start"], 1),
                 json.dumps(steps) if steps else None,
             )
+
+            def store_reply():
+                cursor = ctx.db.execute(
+                    "INSERT INTO chat_messages (chat_id, role, content, sources, queries, "
+                    "error, model, reasoning, thought_seconds, steps) "
+                    "VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
+                    assistant_params,
+                )
+                if trace:
+                    trace.save(ctx.db, cursor.lastrowid, ctx.config.admin_token)
+
             if regenerate_from_id is not None:
                 if answer or not error:
                     with ctx.db.transaction():
@@ -884,24 +925,14 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             "VALUES (?, 'user', ?)",
                             (chat["id"], question),
                         )
-                        ctx.db.execute(
-                            "INSERT INTO chat_messages (chat_id, role, content, sources, queries, "
-                            "error, model, reasoning, thought_seconds, steps) "
-                            "VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                            assistant_params,
-                        )
+                        store_reply()
                         ctx.db.execute(
                             "UPDATE chats SET updated = unixepoch('subsec') WHERE id = ?",
                             (chat["id"],),
                         )
             elif user_persisted:
                 with ctx.db.transaction():
-                    ctx.db.execute(
-                        "INSERT INTO chat_messages (chat_id, role, content, sources, queries, "
-                        "error, model, reasoning, thought_seconds, steps) "
-                        "VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                        assistant_params,
-                    )
+                    store_reply()
                     ctx.db.execute(
                         "UPDATE chats SET updated = unixepoch('subsec') WHERE id = ?", (chat["id"],)
                     )

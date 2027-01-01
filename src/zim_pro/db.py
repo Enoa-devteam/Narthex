@@ -136,6 +136,10 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created REAL NOT NULL DEFAULT (unixepoch('subsec'))
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
+CREATE TABLE IF NOT EXISTS retrieval_traces (
+    message_id INTEGER PRIMARY KEY REFERENCES chat_messages (id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     url TEXT NOT NULL UNIQUE,
