@@ -15,6 +15,11 @@ def probes(question, searches):
     """Quoted names, short subjects, standalone aliases, then repeated planner terms."""
     names = re.findall(r'[“「《"]([^”」》"\n]{1,64})[”」》"]', question)
     names += re.findall(r"^(?:请问|請問)?([\u3400-\u9fff]{1,8})的", question)
+    # An embedded foreign title may appear only once in the planner's phrases.
+    if re.search(r"[\u3400-\u9fff]", question):
+        names.extend(
+            re.findall(r"(?<![a-zA-Z])[A-Za-z][A-Za-z-]{2,}(?: [a-zA-Z-]+){0,4}", question)
+        )
     if re.fullmatch(r"[\w -]{1,45}", question):
         names.append(question)
     queries = [q for q, weight in searches if weight >= 1]

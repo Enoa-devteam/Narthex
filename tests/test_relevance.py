@@ -51,3 +51,24 @@ def test_rank_keeps_budgets_and_traces_the_change(monkeypatch):
     target = trace.data["candidates"][1]
     assert target["question_match"] == "question_title"
     assert target["final_score"] > target["original_score"] and target["reason"] == "selected"
+
+
+def test_only_ambiguity_of_the_actual_requested_term_blocks():
+    short = dict(title="Orange", ambiguous=True)
+    full = [dict(title="Orange mineral", excerpt="A mineral")]
+    for question, ambiguous in [
+        ("What is Orange mineral?", False),
+        ("Compare Orange mineral with Orange", True),
+        ("What is Orange?", True),
+    ]:
+        policy = Coverage(question)
+        policy.prioritize(full, {1: short})
+        assert policy.ambiguous is ambiguous
+    assert not Coverage('Which compound is called "deep orange"?').unresolved(short, full)
+
+
+def test_mixed_script_keeps_an_embedded_name_within_title_budget():
+    from zim_pro.titles import MAX_TITLES, probes
+
+    names = probes("请核对 Long mineral 的英文名", [(f"term{i}", 1.0) for i in range(25)])
+    assert names[0] == "Long mineral" and len(names) <= MAX_TITLES

@@ -4,6 +4,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from .entities import REQUEST
+
 HAN = re.compile(r"[\u3400-\u9fff]")
 PAIR = re.compile(
     r"中英文|中英[双雙][语語]|中文[、和與与]英文|English and Chinese|Chinese and English", re.I
@@ -125,6 +127,22 @@ class Coverage:
             return bool(NUMBER.search(item["excerpt"]))
         return bool(item["excerpt"].strip())
 
+    def unresolved(self, candidate, ordered):
+        """A disambiguation for a component must not veto a longer explicit title."""
+        if not candidate.get("ambiguous") or not self.relevant(candidate):
+            return False
+        short = candidate["title"].strip().casefold()
+        question = self.question.casefold()
+        if not short or short not in question:
+            return True
+        phrases = [item["title"].casefold() for item in ordered]
+        if alias := REQUEST.search(question):
+            phrases.extend(s.strip() for s in alias.groups() if s)
+        for phrase in phrases:
+            if len(phrase) > len(short) and short in phrase and phrase in question:
+                question = question.replace(phrase, " ")
+        return short in question
+
     def prioritize(self, ordered, candidates):
         """Promote one passage per requested language, preserving order for other hits."""
         reserved = []
@@ -152,7 +170,7 @@ class Coverage:
             root = base_title(item["title"])
             if root and (root in self.question.casefold() or root in self.subjects):
                 families.setdefault(root, set()).add(item["title"])
-        self.ambiguous = any(c.get("ambiguous") and self.relevant(c) for c in candidates.values())
+        self.ambiguous = any(self.unresolved(c, ordered) for c in candidates.values())
         for root, names in families.items():
             if (
                 len(names) >= 2
