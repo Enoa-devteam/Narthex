@@ -1,6 +1,7 @@
 """Validate the frozen split, optionally read back every positive reference."""
 
 import argparse
+import hashlib
 import json
 import re
 import unicodedata
@@ -57,7 +58,28 @@ def validate(regression, acceptance):
             raise ValueError(x["id"])
 
 
-def make_conflicts(directory):
+FROZEN45 = "6fa0dbb232c729d6e1ac6239441198e929bbbb0f6a1f35db8c2f6b6b2334f2e7"
+
+
+def validate45(cases, conflicts):
+    validate(load("regression"), cases)
+    old = load("acceptance")
+    entities = {norm(row["entity"]) for row in old}
+    questions = {norm(row["question"]) for row in old}
+    references = {tuple(ref) for row in old for ref in row["sources"]}
+    for row in cases:
+        if (
+            norm(row["entity"]) in entities
+            or norm(row["question"]) in questions
+            or any(tuple(ref) in references for ref in row["sources"])
+        ):
+            raise ValueError("Overlap with development cases")
+    material = json.dumps([cases, conflicts], sort_keys=True).encode()
+    if hashlib.sha256(material).hexdigest() != FROZEN45:
+        raise ValueError("Independent replay bank changed")
+
+
+def make_conflicts(directory, rows=None):
     from zim_pro.builder.writer import Stage, ZimMeta, write_zim
 
     spec = PROTOCOL["archives"]["synthetic"]
@@ -66,7 +88,8 @@ def make_conflicts(directory):
         raise FileExistsError(target)
     with TemporaryDirectory() as tmp:
         stage = Stage(Path(tmp))
-        for row in load("conflicts"):
+        rows = load("conflicts") if rows is None else rows
+        for row in rows:
             text = row["text"]
             stage.add_page(
                 row["path"],
@@ -74,7 +97,7 @@ def make_conflicts(directory):
                 f"<html><body><p>{text}</p></body></html>",
                 text,
             )
-        stage.main = "case1/甲"
+        stage.main = rows[0]["path"]
         write_zim(
             stage, ZimMeta(spec["book"], "模拟台账", language="zho", date=spec["date"]), target
         )
@@ -93,8 +116,8 @@ def verify(directory):
         if str(a.uuid) != spec["uuid"] or a.get_metadata("Date").decode() != spec["date"]:
             raise ValueError(f"Wrong snapshot: {key}")
         archives[key] = a
-    conflicts = {r["path"]: r["text"] for r in load("conflicts")}
-    for row in load("acceptance") + load("regression"):
+    conflicts = {r["path"]: r["text"] for r in load("conflicts") + load("conflicts45")}
+    for row in load("acceptance") + load("acceptance45") + load("regression"):
         for lang, path in row["sources"]:
             if lang == "synthetic":
                 if row["fields"][path[-1]] not in conflicts[path]:
@@ -123,7 +146,8 @@ if __name__ == "__main__":
     parser.add_argument("--build-conflicts", type=Path)
     args = parser.parse_args()
     validate(load("regression"), load("acceptance"))
-    print("Seven regression and 100 independent cases validated")
+    validate45(load("acceptance45"), load("conflicts45"))
+    print("Seven regression and two 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")
