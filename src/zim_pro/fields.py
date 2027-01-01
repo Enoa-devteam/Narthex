@@ -1,10 +1,13 @@
 """Bounded, source-local field extraction. Coordinates are one-based logical HTML cells."""
 
 import re
+import unicodedata
+from collections import Counter
 
 from .library.reader import clean_tree
 
 LABELS = {
+    "formula": r"(?:分子|化[学學])式|(?:chemical |molecular )?formula",
     "atomic_number": r"原子序[数數]|序[數数]|atomic number",
     "group": r"(?:[元族]素)?族[号號]?|group",
     "period": r"[周週]期|period",
@@ -57,6 +60,54 @@ def grid(table, nodes=None):
         cells = {k: v for k, v in cells.items() if v[2] > index}
 
 
+ELEMENTS = set(
+    """
+H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr
+Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm
+Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No
+Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og D T
+""".split()
+)
+
+
+def formula_value(raw):
+    # Preserve charge and hydration separators. Reject prose and detached footnotes.
+    compact = re.sub(r"\s+", "", unicodedata.normalize("NFKC", raw))
+    if len(compact) > 96 or not re.fullmatch(r"(?:[A-Z][a-z]?|\d|[()·])+[+−-]?", compact):
+        return ""
+    if not set(re.findall(r"[A-Z][a-z]?", compact)) <= ELEMENTS:
+        return ""
+    if compact.count("(") != compact.count(")") or not re.match("[A-Z(]", compact):
+        return ""
+    return compact if len(re.findall("[A-Z]", compact)) >= 2 or re.search(r"\d", compact) else ""
+
+
+def atom_counts(value):
+    """Compare composition only, within one article. Do not infer structural identity."""
+    stack = [Counter()]
+    pos = 0
+    for match in re.finditer(r"([A-Z][a-z]?|[()])(\d{0,4})", value):
+        token, raw = match.groups()
+        count = int(raw or 1)
+        if pos != match.start() or not count:
+            return None
+        pos = match.end()
+        if token == "(":
+            if raw or len(stack) >= 8:
+                return None
+            stack.append(Counter())
+        elif token == ")":
+            if len(stack) == 1 or not stack[-1]:
+                return None
+            for atom, n in stack.pop().items():
+                stack[-1][atom] += count * n
+        else:
+            stack[-1][token] += count
+    if pos == len(value) and len(stack) == 1 and stack[0]:
+        return stack[0]
+    return None
+
+
 def parse_cell(label, raw, subject, where, when):
     key = next(
         (k for k, p in LABELS.items() if re.fullmatch(rf"(?:{p})(?:\s*[\(（/].*)?", label, re.I)),
@@ -64,6 +115,22 @@ def parse_cell(label, raw, subject, where, when):
     )
     if not key or not raw:
         return
+    if key == "formula":
+        value = formula_value(raw)
+        if not value:
+            return
+        return dict(
+            subject=subject,
+            qualifier="",
+            property=key,
+            value=value,
+            unit="",
+            when=when,
+            label=label,
+            raw=raw,
+            quote=f"{label} | {raw}",
+            locator=where,
+        )
     if key == "symbol":
         m = re.match(r"""["'“]?([A-Z][a-z]?)(?![a-zA-Z])""", raw)
     elif key == "date":
@@ -148,7 +215,7 @@ def table_records(table, number, section, subject):
             where = dict(kind="cell", section=section, table=number, row=row, column=col)
             time = TIME.search(dated or label)
             parts = [s.strip() for s in re.split("[·•]", label)]
-            values = [s.strip() for s in re.split("[·•]", value)]
+            values = [value] if len(parts) == 1 else [s.strip() for s in re.split("[·•]", value)]
             if len(parts) != len(values):
                 continue
             for field, raw in zip(parts, values, strict=True):
@@ -185,6 +252,29 @@ def extract(article):
             else:
                 paragraph += 1
                 content = text(node)[:1600]
+                if re.match(re.escape(article.title) + r"(?![A-Za-z])", content, re.I):
+                    match = re.search(
+                        rf"(?i:({LABELS['formula']}))\s*(?:is |of |为|為|是|:|：)?\s*"
+                        r"([A-Z(][A-Za-z₀-₉0-9()·]*(?:\s+[A-Z₀-₉0-9()][a-z]?(?![a-z])[A-Za-z₀-₉0-9()·]*)*)",
+                        content[:240],
+                    )
+                    # Do not turn the prefix of a bond expression into a complete formula.
+                    if match and re.match(r"\s*[≡≣=∼~\-–−+#/·⁻⁺]", content[match.end() :]):
+                        match = None
+                    if match and not re.search(
+                        r"[。；;]|不是|不为|\bnot\b", content[: match.start()]
+                    ):
+                        loc = dict(
+                            kind="paragraph",
+                            section=section,
+                            paragraph=paragraph,
+                            start=0,
+                            end=match.end(),
+                        )
+                        fact = parse_cell(match[1], match[2], article.title, loc, "")
+                        if fact and atom_counts(fact["value"]):
+                            fact["quote"] = content[: match.end()]
+                            results.append(fact)
                 for key in ("atomic_number", "symbol", "group", "period"):
                     label = LABELS[key]
                     value = r"[A-Z][a-z]?(?![a-zA-Z])" if key == "symbol" else r"\d{1,3}(?!\d|\.\d)"
@@ -216,6 +306,25 @@ def extract(article):
                 break
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
         return [], "article"
+    # Prefer the labeled value within one source, independent of DOM order.
+    compositions = [
+        atom_counts(f["value"])
+        for f in results
+        if f["property"] == "formula"
+        and f["subject"] == article.title
+        and f["locator"]["kind"] == "cell"
+        and not f["when"]
+    ]
+    if compositions:
+        results = [
+            f
+            for f in results
+            if not (
+                f["property"] == "formula"
+                and f["locator"]["kind"] == "paragraph"
+                and atom_counts(f["value"]) in compositions
+            )
+        ]
     return results[:MAX_FIELDS], "located" if results else "article"
 
 
@@ -225,7 +334,13 @@ def enrich(item, article):
     # Never place detached values into the model input. Pair each cell with its original label.
     lines = []
     for r in records:
-        if r["subject"] == article.title and r["locator"]["kind"] == "cell":
+        if r["subject"] == article.title and (
+            r["locator"]["kind"] == "cell"
+            or (
+                r["property"] in ("symbol", "formula")
+                and r["quote"].casefold().startswith(article.title.casefold())
+            )
+        ):
             line = r["quote"]
             if line not in lines and len(line) <= 100:
                 lines.append(line)
