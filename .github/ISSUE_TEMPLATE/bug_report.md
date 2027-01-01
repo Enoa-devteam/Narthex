@@ -15,7 +15,7 @@ labels: bug
 
 **Version and setup**
 
-- Zim Pro version (Settings → About):
+- Narthex version (Settings → About):
 - Running as: Docker image / pip / executable / source
 - Browser, if it is about the web interface:
 

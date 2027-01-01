@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Narthex
+
+- 2027-01-01 — Start Narthex from Zim Pro v0.5.4. Retain upstream history
+  and license, run CI on main and disable inherited publishing.
+
 ## [0.5.4] - 2026-11-17
 
 ### Fixed

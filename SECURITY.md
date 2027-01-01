@@ -7,11 +7,10 @@ Only the latest release receives security fixes. Please upgrade before reporting
 ## Reporting a vulnerability
 
 Please do **not** open a public issue. Report it privately through GitHub:
-[Report a vulnerability](https://github.com/magicstack-llp/zim-pro/security/advisories/new).
+[Report a vulnerability](https://github.com/Enoa-devteam/Narthex/security/advisories/new).
 
-Include what an attacker can do, the steps to reproduce it, and the version affected. You
-will get an answer within a week. Once a fix is released, the advisory is published, with
-credit to you unless you prefer otherwise.
+Include what an attacker can do, the steps to reproduce it, and the version affected.
+If private reports are unavailable, contact the maintainers privately.
 
 ## What to know when running Zim Pro
 

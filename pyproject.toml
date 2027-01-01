@@ -29,10 +29,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/magicstack-llp/zim-pro"
-Repository = "https://github.com/magicstack-llp/zim-pro"
-Changelog = "https://github.com/magicstack-llp/zim-pro/blob/master/CHANGELOG.md"
-Issues = "https://github.com/magicstack-llp/zim-pro/issues"
+Homepage = "https://github.com/Enoa-devteam/Narthex"
+Repository = "https://github.com/Enoa-devteam/Narthex"
+Changelog = "https://github.com/Enoa-devteam/Narthex/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Enoa-devteam/Narthex/issues"
 
 [project.scripts]
 zim-pro = "zim_pro:main"
