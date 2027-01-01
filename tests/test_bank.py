@@ -40,3 +40,19 @@ def test_frozen_replay45_and_its_isolated_archive(tmp_path):
     rows[0]["text"] += "!"
     with pytest.raises(ValueError, match="changed"):
         validate45(load("acceptance45"), rows)
+
+
+def test_third_bank_excludes_both_earlier_sets():
+    from benchmarks.bank import replay_conflicts, validate46
+
+    cases = load("acceptance46")
+    ledger = replay_conflicts("acceptance46", cases)
+    assert len(ledger) == 10
+    for bank in ("acceptance", "acceptance45"):
+        for key in ("entity", "sources"):
+            bad = dict(cases[0], **{key: load(bank)[0][key]})
+            with pytest.raises(ValueError, match="Overlap"):
+                validate46([bad, *cases[1:]], ledger)
+    ledger[0]["text"] += "!"
+    with pytest.raises(ValueError, match="changed"):
+        validate46(cases, ledger)
