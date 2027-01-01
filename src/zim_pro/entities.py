@@ -36,13 +36,14 @@ def profile_records(node, title, section, table, paragraph, text):
     if node.tag == "p" and paragraph < 4:
         intro = text(node)[:480]
         if len(intro) >= 40 and re.match(
-            r"(?:the )?" + re.escape(title) + r"s?(?![a-z])", intro, re.I
+            r"(?:the (?:atoms of |properties of )?)?" + re.escape(title) + r"s?(?![a-z])",
+            intro,
+            re.I,
         ):
-            # Avoid importing negation from unrelated sentences into a naming statement.
+            # Prefer a complete initial sentence when it proves all cues. Negation
+            # elsewhere in the paragraph should not invalidate this shorter claim.
             first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
-            if first != intro and re.search(
-                r"Latin|known as|called|systematic|又称|又稱|也叫", first, re.I
-            ):
+            if first != intro and len(first) >= 20:
                 yield record(
                     first,
                     dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(first)),

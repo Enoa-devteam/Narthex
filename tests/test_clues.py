@@ -48,3 +48,17 @@ def test_distractor_mentioned_in_description_needs_own_proof():
         n=1, title="Copper", path="Cu", edition={"uuid": "x"}, body=fact["quote"], records=[fact]
     )
     assert not adjudicate(q, [a], "searched")["claims"]
+
+
+def test_unrelated_negation_never_erases_or_reverses_the_naming_sentence():
+    q = "I remember a bright yellow crystalline mineral. What symbol?"
+    for modifier, ok in [("", True), ("not ", False)]:
+        html = (
+            f"<p>Sample is {modifier}a bright yellow crystalline mineral. It was never sold.</p>"
+            "<table><tr><th>Symbol</th><td>Q</td></tr></table>"
+        )
+        p = dict(n=1, edition=dict(uuid="e"), title="Sample", path="Sample", excerpt="")
+        enrich(p, Article("Sample", "Sample", "text/html", html.encode()))
+        promote(p, q)
+        result = adjudicate(q, [dict(p, body=p["excerpt"])], "searched")
+        assert bool(result["claims"]) == ok
