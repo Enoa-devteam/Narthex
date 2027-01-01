@@ -50,7 +50,7 @@ def destinations(sources, entries, verdict):
 
 def highlight(article, page, fragment):
     """Match the exact digest. Coordinate lookup shares extraction's cleaned logical grid."""
-    for field in extract(article)[0]:
+    for field in extract(article, profiles=True)[0]:
         loc = field["locator"]
         if digest([page, loc, field["quote"]]) != fragment:
             continue

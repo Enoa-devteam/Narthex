@@ -25,6 +25,7 @@ from typing import Any
 from . import titles as title_search
 from .context import Context
 from .coverage import AMBIGUOUS, FILAMENT, Coverage, identity
+from .entities import promote
 from .fields import enrich
 from .library import search as zim_search
 from .library.article import media, source_url, to_markdown
@@ -646,6 +647,8 @@ def rank(
         try:
             article = item.pop("article")
             enrich(item, article)
+            if policy:
+                promote(item, policy.question)
             item["media"] = media(article, item["row"]["id"])
             item["original"] = source_url(article)
         except Exception as exc:

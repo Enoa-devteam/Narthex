@@ -1,0 +1,123 @@
+"""Resolve an entity using only source text surviving the prompt budget."""
+
+import re
+
+ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
+REQUEST = re.compile(
+    r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为|'
+    r"Latin name)\s*([^?？,，。;；]{2,60})|拉丁名为\s*([a-zA-Z-]{2,60})",
+    re.I,
+)
+STOP = set(
+    """what which where when this that with also into from give answer name known
+chemical molecular formula compound element symbol identify english called source sources
+please using article citation citations description atomic number following provide commonly
+find tell often used about reference material substance according popular""".split()
+)
+
+
+def profile_records(node, title, section, table, paragraph, text):
+    def record(quote, loc, kind):
+        return dict(
+            subject=title,
+            property="name",
+            value=title,
+            unit="",
+            when="",
+            qualifier=kind,
+            quote=quote,
+            locator=dict(section=section, **loc),
+            label=kind,
+            raw=quote,
+        )
+
+    if node.tag == "p" and paragraph < 4:
+        intro = text(node)[:480]
+        if len(intro) >= 40 and intro.casefold().startswith(title.casefold()):
+            # Avoid importing negation from unrelated sentences into a naming statement.
+            first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
+            if first != intro and re.search(
+                r"Latin|known as|called|systematic|又称|又稱|也叫", first, re.I
+            ):
+                yield record(
+                    first,
+                    dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(first)),
+                    "lead",
+                )
+            yield record(
+                intro,
+                dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(intro)),
+                "lead",
+            )
+    if node.tag == "table" and table == 0:
+        for row, tr in enumerate(node.css("tr")[:32], 1):
+            first = tr.css_first("th,td")
+            if not first or first.css_first("table"):
+                continue
+            label = text(first)
+            if not ALIAS.match(label):
+                continue
+            col = 1
+            if not ALIAS.sub("", label):
+                first = first.next
+                while first and first.tag != "td":
+                    first = first.next
+                if not first:
+                    continue
+                col = 2
+                label += " " + text(first)
+            if len(label) <= 480:
+                fact = record(label, dict(kind="cell", table=1, row=row, column=col), "alias")
+                fact["names"] = [text(li) for li in first.css("li")] or re.split(
+                    "[,，;；、]", ALIAS.sub("", label)
+                )
+                yield fact
+
+
+def cues(text):
+    return (set(re.findall(r"[a-z]{4,}", text.casefold())) - STOP) | set(
+        re.findall(r"(?=([\u3400-\u9fff]{4}))", text)
+    )
+
+
+def identity_evidence(question, fact):
+    quote = fact["quote"]
+    explicit = REQUEST.search(question)
+    if explicit:
+        name = next(s for s in explicit.groups() if s).strip()
+        if re.search("Latin name|拉丁名为", question, re.I):
+            return fact["qualifier"] == "lead" and bool(
+                re.search(
+                    r"(?:from\s+(?:Neo-)?Latin|Latin name|拉丁名为)\s*"
+                    + re.escape(name)
+                    + r"(?![a-z])",
+                    quote[:200],
+                    re.I,
+                )
+            )
+        if fact["qualifier"] == "alias":
+            return any(
+                name.casefold() == s.strip().casefold() and name.casefold() in quote.casefold()
+                for s in fact["names"]
+            )
+        return bool(
+            re.search(
+                r"(?:known as|called|systematically named|systematic name|又称|又稱|也叫)\s*"
+                + re.escape(name)
+                + r"(?=\s*(?:[,./;()，。；]|$))",
+                quote[:200],
+                re.I,
+            )
+        )
+    if fact["qualifier"] != "lead":
+        return False
+    keywords = cues(question)
+    common = keywords & cues(quote)
+    return len(common) >= 3 and len(common) >= len(keywords) * 0.6
+
+
+def promote(item, question):
+    for fact in item["records"]:
+        if fact["property"] == "name" and identity_evidence(question, fact):
+            item["excerpt"] = (fact["quote"] + "\n" + item["excerpt"])[:2400]
+            break

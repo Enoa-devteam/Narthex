@@ -4,6 +4,7 @@ import re
 import unicodedata
 from collections import Counter
 
+from .entities import profile_records
 from .library.reader import clean_tree
 
 LABELS = {
@@ -230,7 +231,7 @@ def table_records(table, number, section, subject):
                     yield record
 
 
-def extract(article):
+def extract(article, *, profiles=False):
     results = []
     headings = {}
     table = paragraph = 0
@@ -243,6 +244,10 @@ def extract(article):
                 headings[level] = text(node)[:120]
                 continue
             section = list(headings.values())
+            if profiles:
+                results.extend(
+                    profile_records(node, article.title, section, table, paragraph, text)
+                )
             if node.tag == "table":
                 table += 1
                 for fact in table_records(node, table, section, article.title):
@@ -329,7 +334,7 @@ def extract(article):
 
 
 def enrich(item, article):
-    records, precision = extract(article)
+    records, precision = extract(article, profiles=True)
     item.update(records=records, precision=precision)
     # Never place detached values into the model input. Pair each cell with its original label.
     lines = []
