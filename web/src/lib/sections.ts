@@ -11,7 +11,7 @@ export type Snapshot = {
 const labels: Record<string, string> = {
   atomic_number: "原子序数", symbol: "化学符号", period: "周期", group: "族号",
   mass: "原子量", density: "密度", date: "日期", use: "用途", name: "名称",
-  melting_point: "熔点", boiling_point: "沸点",
+  formula: "化学式", melting_point: "熔点", boiling_point: "沸点",
 };
 
 export function sections(content: string, verdict?: Verdict) {

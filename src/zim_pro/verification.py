@@ -9,6 +9,7 @@ from .coverage import FILAMENT, PAIR
 from .intent import NAMES, analyse, matches
 
 LABELS = {
+    "formula": ("化学式", "chemical formula"),
     "atomic_number": ("原子序数", "atomic number"),
     "symbol": ("化学符号", "chemical symbol"),
     "group": ("族号", "group"),
