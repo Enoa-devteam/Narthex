@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ai, local_model, providers, retrieval, websearch
+from .. import ai, coverage, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
 from ..providers import AIError, Provider
 from ..trace import Trace
@@ -656,6 +656,9 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     else:
                         yield finish(0, "Decided no search was needed")
 
+                policy = coverage.Coverage(question)
+                if not plan and policy.requested:
+                    policy.report([], trace)
                 sources: list[ai.Source] | None = None
                 web_model: tuple[Provider, str] | None = None
                 web_step = -1
@@ -728,6 +731,16 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             f"Searched the other {len(rest_capped)} books",
                             detail=f"{len(candidates) - before} more articles found.",
                         )
+                    await asyncio.to_thread(
+                        policy.supplement,
+                        ctx,
+                        scope,
+                        everything,
+                        candidates,
+                        retrieval.search_books,
+                        cancel_event,
+                        trace,
+                    )
                     yield begin("library", "Reading the most promising articles")
                     passages, read = [], 0
                     async for ping, res in _with_heartbeat(
@@ -740,12 +753,16 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             settings["ai_max_sources"],
                             len(scope) == 1,
                             trace=trace,
+                            policy=policy,
                         )
                     ):
                         if ping:
                             yield ping
                         else:
                             passages, read = res
+                    if policy.ambiguous or policy.requested:
+                        # get_settings() returns a fresh dictionary for this request only.
+                        settings["web_mode"] = "off"
                     sources = ai.library_sources(passages)
                     enough = ai.library_is_enough(sources)
                     detail = "" if enough else "No strong match for this question."
@@ -794,7 +811,13 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         found = [ai.public_source(s) for s in sources]
                         yield _event("sources", {"queries": queries, "sources": found})
 
-                if web_model:
+                if policy.ambiguous or (
+                    policy.missing and len(policy.missing) == len(policy.requested)
+                ):
+                    yield _event("status", "Writing the answer…")
+                    for event in relay("text", policy.notice()):
+                        yield event
+                elif web_model:
                     # A model with its own search answers by itself and reports the pages it used.
                     searcher, search_model = web_model
                     used = f"{searcher.name} · {search_model}"
@@ -839,9 +862,17 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         yield _event("sources", {"queries": queries, "sources": found})
                 else:
                     yield _event("status", "Writing the answer…")
+                    if policy.missing:
+                        for event in relay("text", policy.notice() + "\n\n"):
+                            yield event
                     messages = ai.build_messages(
                         question, history, sources, settings["ai_instructions"], trace=trace
                     )
+                    if policy.requested:
+                        messages[0]["content"] += (
+                            "\nCite each available language separately. Never infer a missing "
+                            "language's evidence from another source. " + policy.notice()
+                        )
                     attempts = [(provider, model), *_fallback_candidates(ctx, provider)]
                     last_exc: AIError | None = None
                     for idx, (cand_provider, cand_model) in enumerate(attempts):

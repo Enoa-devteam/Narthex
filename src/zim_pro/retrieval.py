@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .context import Context
+from .coverage import AMBIGUOUS, FILAMENT, Coverage, identity
 from .library import search as zim_search
 from .library.article import media, source_url, to_markdown
 from .library.reader import read_article
@@ -512,6 +513,7 @@ def rank(
     max_sources: int,
     single_book: bool = False,
     trace: Trace | None = None,
+    policy: Coverage | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     """Read the most promising candidates and keep the passages that cover the subject best.
 
@@ -584,9 +586,21 @@ def rank(
         )
 
     chosen: list[dict[str, Any]] = []
-    titles: set[str] = set()
+    seen: set[tuple] = set()
     per_book: dict[str, int] = {}
     ordered = sorted(read, key=lambda r: -r["score"])
+    if policy:
+        usable = []
+        for item in ordered:
+            if AMBIGUOUS.search(item["title"] + "\n" + item["excerpt"][:380]):
+                item["_candidate"]["ambiguous"] = True
+                if trace:
+                    trace.mark(item["_candidate"], reason="disambiguation")
+                continue
+            if (policy.requested or FILAMENT.search(policy.question)) and policy.relevant(item):
+                policy.focus_excerpt(item, to_markdown(item["article"]))
+            usable.append(item)
+        ordered = policy.prioritize(usable, candidates)
     floor = KEEP_SHARE * ordered[0]["score"] if ordered else 0.0
     for item in ordered:
         if item["score"] < floor and len(chosen) >= MIN_SOURCES:
@@ -594,18 +608,16 @@ def rank(
                 trace.mark(item["_candidate"], reason="below_floor")
                 continue
             break
-        # One article per title: editions of a book (maxi, nopic) and mirrors of Wikipedia
-        # carry the same text, and repeats would crowd out other sources.
-        fingerprint = item["title"].strip().lower()
+        fingerprint = identity(item)
         book_id = item["row"]["id"]
-        if fingerprint in titles or (not single_book and per_book.get(book_id, 0) >= PER_BOOK):
+        if fingerprint in seen or (not single_book and per_book.get(book_id, 0) >= PER_BOOK):
             if trace:
                 trace.mark(
                     item["_candidate"],
-                    reason="duplicate_title" if fingerprint in titles else "book_source_limit",
+                    reason="duplicate_path" if fingerprint in seen else "book_source_limit",
                 )
             continue
-        titles.add(fingerprint)
+        seen.add(fingerprint)
         per_book[book_id] = per_book.get(book_id, 0) + 1
         candidate = item.pop("_candidate")
         chosen.append(item)
@@ -613,6 +625,8 @@ def rank(
             trace.mark(candidate, reason="selected", source=len(chosen))
         if len(chosen) >= max_sources:
             break
+    if policy:
+        policy.report(chosen, trace)
     for item in chosen:
         try:
             article = item.pop("article")
