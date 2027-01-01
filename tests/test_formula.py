@@ -40,3 +40,11 @@ def test_located_formula(html, value):
 )
 def test_no_inferred_formula(html):
     assert not extract(Article("x", "Example", "text/html", html.encode()))[0]
+
+
+def test_same_article_condensed_notation_is_not_a_second_measurement():
+    table = "<table><tr><th>Chemical formula</th><td>CH4O</td></tr></table>"
+    for phrase, expected in [("CH3OH", ["CH4O"]), ("CH3Cl", ["CH4O", "CH3Cl"])]:
+        html = table + f"<p>Example has the chemical formula {phrase}.</p>"
+        records, _ = extract(Article("x", "Example", "text/html", html.encode()))
+        assert [fact["value"] for fact in records] == expected

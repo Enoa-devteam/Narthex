@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections import Counter
 
 from .library.reader import clean_tree
 
@@ -67,6 +68,16 @@ def formula_value(raw):
     if compact.count("(") != compact.count(")") or not re.match("[A-Z(]", compact):
         return ""
     return compact if len(re.findall("[A-Z]", compact)) >= 2 or re.search(r"\d", compact) else ""
+
+
+def atom_counts(value):
+    """Only simple neutral formulae. Do not infer bonds, charges or structural identity."""
+    if not re.fullmatch(r"(?:[A-Z][a-z]?\d{0,4})+", value):
+        return None
+    counts = Counter()
+    for atom, amount in re.findall(r"([A-Z][a-z]?)(\d*)", value):
+        counts[atom] += int(amount or 1)
+    return counts
 
 
 def parse_cell(label, raw, subject, where, when):
@@ -230,7 +241,15 @@ def extract(article):
                             end=match.end(),
                         )
                         fact = parse_cell(match[1], match[2], article.title, loc, "")
-                        if fact:
+                        if fact and not any(
+                            previous["property"] == "formula"
+                            and previous["subject"] == article.title
+                            and previous["locator"]["kind"] == "cell"
+                            and not previous["when"]
+                            and (counts := atom_counts(previous["value"]))
+                            and counts == atom_counts(fact["value"])
+                            for previous in results
+                        ):
                             fact["quote"] = content[: match.end()]
                             results.append(fact)
                 for key in ("atomic_number", "symbol", "group", "period"):
