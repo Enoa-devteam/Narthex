@@ -1,0 +1,121 @@
+"""Small offline vocabulary of descriptive cues. Entries never designate an answer."""
+
+import re
+
+# Map observations, not entities. Repetition and translated synonyms each count once.
+FACETS = """
+colourless colorless 无色 無色
+odourless odorless 无味 无臭 無臭
+odour odor smell 气味 氣味
+white 白色
+yellow 黄色 黃色
+orange 橙色
+brown 棕色 褐色
+red 红色 紅色
+blue 蓝色 藍色
+green 绿色 綠色
+black 黑色
+solid 固体 固體
+liquid 液体 液體 液态 液態
+gas gaseous 气体 氣體 气态
+powder 粉末
+crystal crystalline 晶体 結晶 结晶
+soluble 可溶 易溶
+insoluble 难溶 不溶 難溶
+flammable combustible 易燃 可燃
+toxic poisonous 有毒
+radioactive 放射性
+stable 稳定 穩定
+isotope 同位素
+synthetic artificial 人造 人工
+temperature 温度 溫度
+room 室温 室溫
+halogen 卤素 鹵素
+noble 稀有 惰性
+atmosphere atmospheric 大气 大氣
+earth 地球
+crust 地壳 地殼
+air 空气 空氣
+semiconductor 半导体 半導體
+allotrope 同素异形 同素異形
+diamond 金刚石 金剛石
+graphite 石墨
+spectrum spectral 光谱 光譜
+sun solar 太阳 太陽
+coolant 冷却剂 冷卻劑
+thermometer 温度计 溫度計
+aircraft airplane 飞机 飛機
+bauxite 铝土矿 鋁土礦
+alloy 合金
+organic 有机 有機
+inorganic 无机 無機
+hydrocarbon 烃 烴
+alkane 烷烃 烷烴
+aromatic 芳香
+acid 酸性
+alcohol 醇类
+hydride 氢化物 氫化物
+oxide 氧化物
+salt 盐类
+dye 染料
+pigment 颜料 色素
+plant 植物
+mineral 矿物 礦物
+water 水中 水溶
+ammonia 氨气 氨氣
+""".strip().splitlines()
+WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
+NUMBERS = "zero one two three four five six seven eight nine ten".split()
+WORDS.update({v: str(k) for k, v in enumerate(NUMBERS)})
+HAN_WORDS = re.compile(
+    "|".join(sorted((s for s in WORDS if not s.isascii()), key=len, reverse=True))
+)
+SKIP = set(
+    """recall remember like from with that this which what about such have does give know just
+identify name english chinese molecular formula symbol atom chemical answer source compound called
+material element citation also known often only used give find name describe description please
+substance listed article include class group belongs consists containing contain formed
+""".split()
+)
+OPPOSITES = (
+    ("solid", "liquid", "gas"),
+    ("soluble", "insoluble"),
+    ("organic", "inorganic"),
+    ("white", "black"),
+    ("colourless", "red", "yellow", "blue", "green"),
+)
+REQUEST_DESCRIPTION = re.compile(
+    r"\b(?:i recall|i remember|identify (?:this|the)|which (?:compound|element) (?:is|has))\b"
+    r"|记得|記得|描述|线索|線索|哪种物质具有|哪种元素具有",
+    re.I,
+)
+
+
+def cues(text):
+    output = {WORDS[x] for x in HAN_WORDS.findall(text)}
+    for word in re.findall(r"[a-z]+|\d+(?:\.\d+)?", text.casefold()):
+        if word in SKIP:
+            continue
+        if word.endswith("s") and len(word) > 4 and not word.endswith(("ss", "us", "is")):
+            word = word[:-1]
+        if word in WORDS or len(word) >= 4 or word.isnumeric():
+            output.add(WORDS.get(word, word))
+    return output
+
+
+def consistent(question, quote, stop):
+    """Require several distinct matches in a single source and reject incompatible cues."""
+    if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", question, re.I):
+        return False
+    wanted = cues(question) - stop
+    evidence = cues(quote)
+    common = wanted & evidence
+    for choices in OPPOSITES:
+        group = set(choices)
+        if wanted & group and evidence & group and not common & group:
+            return False
+    if any(k.isnumeric() and k not in evidence for k in wanted):
+        return False
+    if wanted & WORDS.keys() - evidence:
+        return False
+    return len(common) >= 3 and len(common) >= len(wanted) * 0.6

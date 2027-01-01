@@ -2,6 +2,8 @@
 
 import re
 
+from .clues import REQUEST_DESCRIPTION, consistent
+
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
     r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为|'
@@ -33,7 +35,9 @@ def profile_records(node, title, section, table, paragraph, text):
 
     if node.tag == "p" and paragraph < 4:
         intro = text(node)[:480]
-        if len(intro) >= 40 and intro.casefold().startswith(title.casefold()):
+        if len(intro) >= 40 and re.match(
+            r"(?:the )?" + re.escape(title) + r"s?(?![a-z])", intro, re.I
+        ):
             # Avoid importing negation from unrelated sentences into a naming statement.
             first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
             if first != intro and re.search(
@@ -74,15 +78,15 @@ def profile_records(node, title, section, table, paragraph, text):
                 yield fact
 
 
-def cues(text):
-    return (set(re.findall(r"[a-z]{4,}", text.casefold())) - STOP) | set(
-        re.findall(r"(?=([\u3400-\u9fff]{4}))", text)
-    )
-
-
 def identity_evidence(question, fact):
     quote = fact["quote"]
     explicit = REQUEST.search(question)
+    if (
+        REQUEST_DESCRIPTION.search(question)
+        and (not explicit or re.search("i recall|i remember|记得|描述", question, re.I))
+        and not re.search('[“「《"]', question)
+    ):
+        return fact["qualifier"] == "lead" and consistent(question, quote, STOP)
     if explicit:
         name = next(s for s in explicit.groups() if s).strip()
         if re.search("Latin name|拉丁名为", question, re.I):
@@ -111,9 +115,7 @@ def identity_evidence(question, fact):
         )
     if fact["qualifier"] != "lead":
         return False
-    keywords = cues(question)
-    common = keywords & cues(quote)
-    return len(common) >= 3 and len(common) >= len(keywords) * 0.6
+    return consistent(question, quote, STOP)
 
 
 def promote(item, question):

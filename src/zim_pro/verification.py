@@ -5,6 +5,7 @@ import json
 import re
 from collections import defaultdict
 
+from .clues import REQUEST_DESCRIPTION
 from .coverage import FILAMENT, PAIR
 from .entities import REQUEST, identity_evidence
 from .intent import NAMES, analyse, matches
@@ -137,6 +138,13 @@ def observations(question, pages, wanted):
                     candidates[page["n"]] = (title, proof)
                     break
     verified = {n: (t, c) for n, (t, c) in candidates.items() if c}
+    if (
+        not verified
+        and not fuzzy
+        and REQUEST_DESCRIPTION.search(question)
+        and not REQUEST.search(question)
+    ):
+        return
     if verified or (not fuzzy and REQUEST.search(question)):
         candidates = verified or {
             n: (t, c)
