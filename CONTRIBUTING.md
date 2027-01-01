@@ -6,12 +6,11 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/magicstack-llp/zim-pro/issues/new/choose) and say:
+Open a [Narthex issue](https://github.com/Enoa-devteam/Narthex/issues/new/choose). Include the following details.
 
-- what you did, what you expected and what happened instead;
-- the version (Settings → About) and how you run it (Docker image,
-  `pip`, executable or source);
-- anything in the log that looks related (`docker compose logs zim-pro`).
+- what you did, what you expected and what happened instead
+- the commit from `git rev-parse HEAD` and how you run it
+- relevant log excerpts with secrets, personal paths and chat content removed
 
 A security problem is not a bug report: see [SECURITY.md](SECURITY.md).
 
@@ -27,19 +26,18 @@ You need [uv](https://docs.astral.sh/uv/) and Node.js 24.
 ```sh
 git clone https://github.com/Enoa-devteam/Narthex.git
 cd Narthex
-uv sync
+uv sync --frozen
 (cd web && npm ci && npm run build)
 KIWIX_DATA_DIR=./zims KIWIX_STATE_DIR=./state uv run zim-pro    # http://localhost:8080
 ```
 
 For the web app with hot reload, run `npm run dev` in `web/` alongside the server.
 
-Never point a development server at a library you care about: making ZIMs and downloads
-write into `KIWIX_DATA_DIR`.
+Use a disposable library for development. Builds and downloads write into `KIWIX_DATA_DIR`.
 
 ## Before opening a pull request
 
-All of these must pass; CI runs the same checks:
+Run the same checks as CI.
 
 ```sh
 uv run ruff check src tests
@@ -74,5 +72,5 @@ evaluation records, archives, models and private settings out of artifacts.
 
 ## Licence
 
-Zim Pro is licensed under the [GNU General Public License v3.0](LICENSE). By contributing,
+Narthex and its upstream Zim Pro are licensed under the [GNU General Public License v3.0](LICENSE). By contributing,
 you agree that your contributions are licensed under the same terms.

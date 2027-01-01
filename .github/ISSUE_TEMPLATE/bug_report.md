@@ -15,7 +15,7 @@ labels: bug
 
 **Version and setup**
 
-- Narthex version (Settings → About):
+- Narthex commit (git rev-parse HEAD):
 - Running as: Docker image / pip / executable / source
 - Browser, if it is about the web interface:
 

@@ -6,6 +6,7 @@ Narthex 是基于 [Zim Pro v0.5.4](https://github.com/magicstack-llp/zim-pro/tre
 
 - [开发计划和验收标准](docs/narthex/DEVELOPMENT_PLAN.zh-CN.md)
 - [开发与上游同步](CONTRIBUTING.md)
+- [Windows 源码部署与兼容性检查](https://github.com/Enoa-devteam/Narthex/pull/24) 与 [离线运行、模型配置和故障恢复](https://github.com/Enoa-devteam/Narthex/pull/25) 分别在对应 PR 中维护。使用相应功能前请核对当前分支是否已包含这些变更。
 - [工作清单](https://github.com/Enoa-devteam/Narthex/issues)
 - [原版说明](README.upstream.md) 仅供比对，其中的下载、镜像和安装命令指向原项目。
 
