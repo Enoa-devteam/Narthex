@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ai, coverage, local_model, providers, retrieval, websearch
+from .. import ai, coverage, evidence, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
 from ..intent import analyse
 from ..providers import AIError, Provider
@@ -320,8 +320,18 @@ def get_chat(chat_id: str, ctx: Context = Depends(get_context)) -> dict[str, Any
     chat = ctx.db.one("SELECT id, title, created, updated FROM chats WHERE id = ?", (chat_id,))
     if chat is None:
         raise HTTPException(404, "No such chat")
-    rows = ctx.db.all("SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id", (chat_id,))
-    return {**chat, "messages": [_message(row) for row in rows]}
+    rows = ctx.db.all(
+        "SELECT m.*,e.payload AS snapshots FROM chat_messages m LEFT JOIN answer_evidence e "
+        "ON m.id=e.message_id WHERE m.chat_id=? ORDER BY m.id",
+        (chat_id,),
+    )
+    cache = {}
+    messages = []
+    for row in rows:
+        msg = _message(row)
+        evidence.restore(ctx.db, row["snapshots"], cache, msg)
+        messages.append(msg)
+    return {**chat, "messages": messages}
 
 
 @router.get("/chats/{chat_id}/traces")
@@ -543,6 +553,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
 
     async def stream() -> AsyncIterator[str]:
         answer: list[str] = []
+        saved_sources = []
         found: list[dict[str, Any]] | None = None
         queries: list[str] = []
         error: str | None = None
@@ -775,6 +786,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         # get_settings() returns a fresh dictionary for this request only.
                         settings["web_mode"] = "off"
                     sources = ai.library_sources(passages)
+                    saved_sources = sources
                     enough = ai.library_is_enough(sources)
                     detail = "" if enough else "No strong match for this question."
                     yield finish(
@@ -952,6 +964,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     "VALUES (?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                     assistant_params,
                 )
+                if not error and answer:
+                    evidence.save(ctx.db, cursor.lastrowid, saved_sources, ctx.config.admin_token)
                 if trace:
                     trace.save(ctx.db, cursor.lastrowid, ctx.config.admin_token)
 

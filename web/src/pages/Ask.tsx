@@ -17,6 +17,7 @@ import { bookOptions } from "../Scope";
 import { BookIcon, ErrorNote } from "../ui";
 
 interface Source {
+  edition_status?: "original" | "archived" | "unverified";
   n: number;
   kind?: "library" | "web";
   title: string;
@@ -156,6 +157,10 @@ function SourceLink({
       if (onClick?.() === false) event.preventDefault();
     },
   };
+  if (source.edition_status && source.edition_status !== "original") {
+    const label = source.edition_status === "archived" ? "旧版不可用，显示已保存摘录" : "历史来源未校验";
+    return <span className={className} title={label}>{children}<small>（{label}）</small></span>;
+  }
   return isWeb(source) ? (
     <a href={sourceLink(source)} target="_blank" rel="noreferrer" className={className} {...hover}>
       {children}
@@ -191,7 +196,7 @@ function SourceCard({ source, hot, onHover }: { source: Source; hot: boolean; on
         {source.title}
         {isWeb(source) && <Icon d={ICONS.external} className="ml-1 inline h-3 w-3 opacity-50" />}
       </span>
-        {source.excerpt && <span className="muted mt-1 line-clamp-3 text-xs leading-relaxed">{source.excerpt}</span>}
+        {source.excerpt && <span className={`muted mt-1 text-xs leading-relaxed ${source.edition_status === "archived" ? "" : "line-clamp-3"}`}>{source.excerpt}</span>}
       </SourceLink>
       {/* Outside the link: a thumbnail opens the picture, not the article. */}
       <MediaStrip media={source.media ?? []} title={source.title} />
