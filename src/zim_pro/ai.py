@@ -79,6 +79,8 @@ class Source:
     site: str = ""
     # Share of the search terms the article contains; low means a weak match.
     coverage: float = 0.0
+    records: list[dict[str, Any]] = field(default_factory=list)
+    precision: str = "article"
     # Pictures, videos and recordings on the page, shown beside the source.
     media: list[dict[str, str]] = field(default_factory=list)
     # The web address the article was saved from, for books made from links.
@@ -224,6 +226,8 @@ def library_sources(passages: list[dict[str, Any]]) -> list[Source]:
             book_title=item["row"]["title"],
             path=item["path"],
             coverage=item["coverage"],
+            records=item.get("records", []),
+            precision=item.get("precision", "article"),
             media=item.get("media", []),
             original=item.get("original", ""),
         )
@@ -284,6 +288,7 @@ def web_messages(
 def public_source(source: Source) -> dict[str, Any]:
     data = asdict(source)
     del data["coverage"]
+    del data["records"]
     # For display only: drop Markdown markup and the title the excerpt usually opens with.
     plain = re.sub(r"[*_`#>|]+|-{3,}|!?\[([^\]]*)\]\([^)]*\)", r"\1", source.excerpt)
     plain = " ".join(plain.split()).removeprefix(source.title).strip()
