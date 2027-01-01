@@ -104,8 +104,17 @@ NAMES = (
 )
 FIELDS = {
     "symbol": r"(?:元素|化[学學])?符[号號]|\bsymbol\b",
-    "atomic_number": r"原子序[数數]|\batomic number\b",
+    "atomic_number": (
+        r"原子(?:序[数數号號]|[编編][号號])|"
+        r"[周週]期表(?:中|上|里|裡)?(?:的)?序[号號]|\batomic number\b"
+    ),
     "name": r"哪[种種个個]|叫什[么麼]|名[稱称]|英文名|中文名|what (?:is it called|element)",
+    "formula": r"(?:化[学學]|分子|分子结构)式|\b(?:molecular |chemical )?formula\b",
+    "group": r"族[号號]|第[几幾]族|[哪何]一?族|\bgroup(?: number)?\b",
+    "period": r"[周週]期(?!表)|\bperiod(?: number)?\b",
+    "boiling_point": r"沸[点點]|\bboiling point\b",
+    "mass": r"原子(?:量|[质質]量)|\batomic (?:weight|mass)\b",
+    "density": r"密度|\bdensity\b",
     "melting_point": r"熔[点點]|melting point",
     "date": r"日期|哪一天|\bdate\b",
 }
@@ -195,6 +204,26 @@ class Intent:
             )
 
 
+EXCLUSION = re.compile(
+    r"(?:不要|无需|不必|排除|忽略|而非|而不是|不需要|别列|不含|不用|不列)"
+    r"|\b(?:not|without|ignore|excluding|omit|except|rather than|instead of)\b(?!\s+only)",
+    re.I,
+)
+RESUME = re.compile(r"[，,。；;？！?!\n]|但是|只[要需查]|而是|\b(?:but|only|instead give)\b", re.I)
+
+
+def requested_fields(question):
+    """Parse each positive clause once, keeping exclusions out of downstream verification."""
+    positives = []
+    for clause in RESUME.split(question):
+        positive = EXCLUSION.split(clause, maxsplit=1)[0]
+        if positive:
+            positives.append(positive)
+    return [
+        k for k, pattern in FIELDS.items() if any(re.search(pattern, s, re.I) for s in positives)
+    ]
+
+
 def analyse(question, rows):
     language = "zh" if re.search(r"[\u3400-\u9fff]", question) else "en"
     answer = language
@@ -217,5 +246,5 @@ def analyse(question, rows):
             search.append(code)
     if both:
         search = ["zh", "en"]
-    fields = [k for k, pattern in FIELDS.items() if re.search(pattern, question, re.I)]
+    fields = requested_fields(question)
     return Intent(question, language, answer, search, fields, [r["id"] for r in rows])

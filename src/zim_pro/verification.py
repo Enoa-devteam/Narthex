@@ -20,13 +20,6 @@ LABELS = {
     "date": ("日期", "date"),
     "use": ("用途", "use"),
 }
-EXTRA = {
-    "group": r"族|\bgroup\b",
-    "period": r"[周週]期|\bperiod\b",
-    "boiling_point": r"沸[点點]|boiling point",
-    "mass": r"原子量|atomic (?:weight|mass)",
-    "density": r"密度|density",
-}
 KEYS = ("subject", "property", "value", "unit", "when", "qualifier")
 NEGATED = re.compile(r"并非|不是|并不|未证实|不确定|\b(?:not|never|uncertain|possibly)\b", re.I)
 
@@ -180,7 +173,6 @@ def adjudicate(question, pages, state, *, missing=()):
     intent = analyse(question, [])
     zh = intent.answer_language == "zh"
     wanted = {k for k in intent.fields if k in LABELS}
-    wanted.update(k for k, p in EXTRA.items() if re.search(p, question, re.I))
     if FILAMENT.search(question):
         wanted.discard("melting_point")
         wanted.add("use")
