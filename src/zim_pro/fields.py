@@ -78,15 +78,18 @@ def parse_cell(label, raw, subject, where, when):
         unit = u[0] if u else ""
         if u and suffix.startswith(unit + "/"):
             return
+    snippet = raw[: m.end()] if key == "symbol" else raw
+    condition = re.search(r"[（(]([^()（）]*(?:°|at |温度|溫度)[^()（）]*)[)）]", label, re.I)
     return dict(
         subject=subject,
+        qualifier=condition[1] if condition else "",
         property=key,
         value=value,
         unit=unit,
         when=when,
         label=label,
         raw=raw,
-        quote=f"{label} | {raw}",
+        quote=f"{label} | {snippet}",
         locator=where,
     )
 

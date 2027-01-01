@@ -56,3 +56,12 @@ def test_paragraph_and_degraded_same_article(monkeypatch):
     item = dict(path=page.path, excerpt="same version")
     fields.enrich(item, page)
     assert item == dict(path=page.path, excerpt="same version", records=[], precision="article")
+
+
+def test_long_symbol_etymology_preserves_exact_cell_prefix_in_prompt():
+    page = article('<table><tr><th>Symbol</th><td>"Xe": ' + "origin " * 50 + "</td></tr></table>")
+    item = {"excerpt": "original"}
+    fields.enrich(item, page)
+    record = item["records"][0]
+    assert record["value"] == "Xe" and record["quote"] in item["excerpt"]
+    assert "origin" in record["original"] and "origin" not in record["quote"]
