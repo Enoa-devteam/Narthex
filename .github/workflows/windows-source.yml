@@ -1,0 +1,30 @@
+name: Windows source
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Prepare and probe the source checkout
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path state/source/data -Force
+          Copy-Item tests/fixtures/sample.zim state/source/data/
+          ./scripts/start-source.ps1 -Prepare -Check -Probe 'sample=Water'
+      - name: Test Windows
+        run: ./state/source-env/Scripts/python.exe -X utf8 -m pytest -q
+      - name: Detect the known incompatible binding in isolation
+        shell: pwsh
+        run: |
+          uv run --no-project --python 3.14 --with libzim==4.1.0 python scripts/check_libzim4.py

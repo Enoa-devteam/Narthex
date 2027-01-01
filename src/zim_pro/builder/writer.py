@@ -251,6 +251,11 @@ def write_zim(
     main = stage.main if stage.has(stage.main) else stage.pages[0]
     temporary = target.with_name(target.name + ".tmp")
     if not os.access(target.parent, os.W_OK | os.X_OK):
+        if os.name == "nt":
+            raise BuildError(
+                f"The library folder ({target.parent}) cannot be written to by the user "
+                "running the server. Check the folder's Windows permissions."
+            )
         # libzim only says "unable to write"; say whose folder it is, and how to mend it.
         raise BuildError(
             f"The library folder ({target.parent}) cannot be written to by the user Zim Pro "

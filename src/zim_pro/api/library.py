@@ -168,8 +168,12 @@ def search(
             _, archive = ctx.archive(book)
         except LookupError:
             raise HTTPException(404, "No such book") from None
-        return {"book": book, **zim_search.search_book(archive, q, start, count)}
+        try:
+            return {"book": book, **zim_search.search_book(archive, q, start, count)}
+        except (AttributeError, RuntimeError, OSError, KeyError) as exc:
+            raise HTTPException(503, "ZIM search failed. Check the archive and libzim.") from exc
     groups = []
+    failed = []
     rows = ctx.db.all(
         "SELECT id, title, path, has_illustration FROM books "
         "WHERE error IS NULL AND (? = '' OR category = ? COLLATE NOCASE) "
@@ -179,7 +183,8 @@ def search(
     for row in rows:
         try:
             found = zim_search.search_book(ctx.pool.get(row["path"]), q, 0, 3, snippets=False)
-        except (RuntimeError, OSError, KeyError) as exc:
+        except (AttributeError, RuntimeError, OSError, KeyError) as exc:
+            failed.append(row["id"])
             log.warning("search skipped book %s (%s): %s", row["id"], row["path"], exc)
             continue
         if found["results"]:
@@ -192,7 +197,12 @@ def search(
                 }
             )
     groups.sort(key=lambda g: (g["mode"] != "fulltext", -g["total"]))
-    return {"total": len(groups), "books": groups[start : start + count]}
+    if failed and not groups:
+        raise HTTPException(503, "Incomplete ZIM search. Check the archives and libzim.")
+    result = {"total": len(groups), "books": groups[start : start + count]}
+    if failed:
+        result["failed_books"] = failed
+    return result
 
 
 @router.get("/suggest")
@@ -204,7 +214,10 @@ def suggest(q: str, book: str, count: int = 8, ctx: Context = Depends(get_contex
         _, archive = ctx.archive(book)
     except LookupError:
         raise HTTPException(404, "No such book") from None
-    return zim_search.suggest(archive, q, max(1, min(count, 30)))
+    try:
+        return zim_search.suggest(archive, q, max(1, min(count, 30)))
+    except (AttributeError, RuntimeError, OSError, KeyError) as exc:
+        raise HTTPException(503, "ZIM title search failed. Check the archive and libzim.") from exc
 
 
 SECRET_MASK = "••••••••"

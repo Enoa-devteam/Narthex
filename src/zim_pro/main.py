@@ -21,6 +21,7 @@ from .downloads.manager import DownloadManager
 from .events import EventBus
 from .feeds.manager import FeedManager
 from .library.archive_pool import ArchivePool
+from .library.compat import check_search_api
 from .library.scanner import Scanner
 from .monitor import Monitor, metrics, route_group
 from .network import Network
@@ -36,6 +37,7 @@ LOG_FLUSH_SECONDS = 1
 
 
 def build_context(config: Config) -> Context:
+    check_search_api()
     try:
         config.data_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:

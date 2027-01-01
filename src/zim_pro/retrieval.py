@@ -406,6 +406,8 @@ def search_books(
             for attempt_number, attempt in enumerate(attempts):
                 try:
                     found = zim_search.search_book(archive, attempt, 0, depth, snippets=False)
+                except AttributeError as exc:
+                    raise AIError("The ZIM search API failed. Check the installed libzim.") from exc
                 except Exception as exc:
                     log.warning("Search failed in book %s for %r: %s", row["id"], attempt, exc)
                     break

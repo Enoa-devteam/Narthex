@@ -1493,7 +1493,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.143.0" },
     { name = "feedparser", specifier = ">=6.0.14" },
     { name = "httpx", specifier = ">=0.28.1" },
-    { name = "libzim", specifier = ">=3.13.1" },
+    { name = "libzim", specifier = ">=3.13.1,<4" },
     { name = "markdownify", specifier = ">=1.2.3" },
     { name = "mcp", specifier = ">=2.3.0" },
     { name = "mobi", specifier = ">=0.4.1" },
