@@ -167,10 +167,14 @@ def parse_cell(label, raw, subject, where, when):
 
 def table_records(table, number, section, subject):
     headers = {}
+    subjects_by_column = {}
     for row, cells in grid(table):
         if len(cells) < 2:
             continue
         first = cells[1][0]
+        if len(cells) > 2 and first.casefold() in ("name", "名称", "名稱") and cells[2][1] == "td":
+            subjects_by_column = {k: v for k, (v, _) in cells.items() if k > 1}
+            continue
         if all(tag == "th" for _, tag in cells.values()):
             headers = {col: val for col, (val, _) in cells.items()}
             if len(set(headers.values())) == 1:
@@ -224,12 +228,32 @@ def table_records(table, number, section, subject):
                 record = parse_cell(field, raw, name, where, time[0] if time else "")
                 if record:
                     record["original"] = value
+                    if subjects_by_column and subjects_by_column.get(col) != subject:
+                        record["ambiguous_subject"] = True
                     if subject_column:
                         record["locator"]["subject_column"] = subject_column
                         record["quote"] = name + " | " + record["quote"]
                     if record["when"]:
                         record["quote"] += " | " + record["when"]
                     yield record
+
+
+def _mark_variants(article, results):
+    # A page may collect several variants under different subheadings. Preserve
+    # all locators for history, but don't attribute every measurement to the page.
+    boxes = {
+        f["locator"]["table"]: tuple(f["locator"]["section"])
+        for f in results
+        if f["property"] == "formula"
+        and f["locator"]["kind"] == "cell"
+        and f["subject"] == article.title
+        and not f.get("ambiguous_subject")
+    }
+    if len(set(boxes.values())) > 1:
+        for fact in results:
+            section = boxes.get(fact["locator"].get("table"))
+            if section and section[-1].casefold() != article.title.casefold():
+                fact["ambiguous_subject"] = True
 
 
 def extract(article, *, profiles=False):
@@ -315,10 +339,12 @@ def extract(article, *, profiles=False):
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
         return [], "article"
     # Prefer the labeled value within one source, independent of DOM order.
+    _mark_variants(article, results)
     compositions = [
         atom_counts(f["value"])
         for f in results
         if f["property"] == "formula"
+        and not f.get("ambiguous_subject")
         and f["subject"] == article.title
         and f["locator"]["kind"] == "cell"
         and not f["when"]
@@ -342,6 +368,8 @@ def enrich(item, article):
     # Never place detached values into the model input. Pair each cell with its original label.
     lines = []
     for r in records:
+        if r.get("ambiguous_subject"):
+            continue
         if r["subject"] == article.title and (
             r["locator"]["kind"] == "cell"
             or (

@@ -131,6 +131,7 @@ def _complete(source, body, wanted, limit, trace):
         r
         for r in source.records
         if r.get("subject") == source.title
+        and not r.get("ambiguous_subject")
         and r.get("property") in wanted
         and r.get("quote")
         and r.get("locator")
