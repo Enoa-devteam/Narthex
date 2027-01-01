@@ -3,6 +3,7 @@
 import re
 
 from .library.reader import clean_tree
+from .records import entries
 
 LABELS = {
     "atomic_number": r"原子序[数數]|序[數数]|atomic number",
@@ -170,6 +171,8 @@ def extract(article):
     try:
         root = clean_tree(article.content)
         for node in root.css("h1,h2,h3,h4,h5,h6,table,p")[:800]:
+            if node.tag == "p":
+                results.extend(entries(text(node)[:1600], list(headings.values()), paragraph + 1))
             if node.tag.startswith("h"):
                 level = int(node.tag[1])
                 headings = {k: v for k, v in headings.items() if k < level}

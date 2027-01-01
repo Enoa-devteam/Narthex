@@ -5,11 +5,12 @@ from importlib.util import find_spec
 
 from . import providers
 from .intent import analyse
+from .records import compare
 from .trace import Trace
 
 # A checkout without the structured checker can only return attributed extracts.
 if find_spec("zim_pro.verification") is not None:
-    from .verification import adjudicate, retrieval_state
+    from .verification import adjudicate, match_claim, retrieval_state
 else:
     adjudicate = None
 
@@ -76,7 +77,12 @@ class Review(Trace):
     def decide(self, question, draft, policy):
         state = self.state()
         result = (
-            adjudicate(question, self.pages, state, missing=policy.missing) if adjudicate else None
+            (
+                compare(question, self.pages, state, match_claim)
+                or adjudicate(question, self.pages, state, missing=policy.missing)
+            )
+            if adjudicate
+            else None
         )
         if result is None:
             result = extract(question, draft, self.pages, state)

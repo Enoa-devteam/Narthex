@@ -20,6 +20,7 @@ from ..context import Context, get_context, require_admin
 from ..guard import INSTRUCTION, Review, collect, render, supplement
 from ..intent import analyse
 from ..providers import AIError, Provider
+from ..records import search_subject
 from ..trace import Trace
 from .library import SECRET_MASK
 
@@ -700,6 +701,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     rest = [row for row in scope if row["id"] not in focus_ids]
                     # The relevant books get every query and every keyword, in depth.
                     everything = retrieval.search_list(plan)
+                    if subject := search_subject(question):
+                        everything = list(dict.fromkeys([(subject, 1.0), *everything]))
                     label = "the book" if len(scope) == 1 else f"{len(focus)} relevant books"
                     yield begin("library", f"Searching {label}", queries=[q for q, _ in everything])
                     hits = 0
