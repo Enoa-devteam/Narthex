@@ -204,6 +204,7 @@ async def test_feed_text_stands_in_when_the_page_cannot_be_had(tmp_path, no_wait
         archive = Archive(book["path"])
         page = bytes(archive.get_entry_by_path("news.test/sheet-bend").get_item().content).decode()
         assert "joins two ropes" in page
+        del archive  # Release the native file handle before replacement on Windows.
 
         # A newer article pushes the oldest kept one out of the ZIM.
         site.add("Reef", "reef", "Thu, 08 Oct 2026 10:00:00 GMT")

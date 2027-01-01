@@ -119,7 +119,10 @@ def test_f4_startup_errors_raise_startup_error(tmp_path):
     ro_dir.mkdir()
     ro_dir.chmod(0o500)
     try:
-        if os.geteuid() != 0:
+        if os.name == "nt":
+            with pytest.raises(StartupError, match="Cannot open the database"):
+                Database(ro_dir)  # SQLite cannot open a directory as a database.
+        elif os.geteuid() != 0:
             with pytest.raises(StartupError, match="Cannot open the database"):
                 Database(ro_dir / "kiwix.sqlite3")
     finally:

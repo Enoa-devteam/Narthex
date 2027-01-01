@@ -75,16 +75,14 @@ def test_nothing_to_write_is_an_error_and_leaves_no_file(tmp_path):
     assert list(tmp_path.glob("*.zim*")) == []
 
 
-def test_a_library_folder_that_cannot_be_written_to_is_named(tmp_path):
+def test_a_library_folder_that_cannot_be_written_to_is_named(tmp_path, monkeypatch):
     stage = staged(tmp_path)
     library = tmp_path / "library"
     library.mkdir()
-    library.chmod(0o555)
-    try:
-        with pytest.raises(BuildError, match="cannot be written to by the user"):
-            write_zim(stage, ZimMeta("custom_test", "T"), library / "t.zim")
-    finally:
-        library.chmod(0o755)
+    # Windows chmod cannot make a directory read-only.
+    monkeypatch.setattr("zim_pro.builder.writer.os.access", lambda path, mode: path != library)
+    with pytest.raises(BuildError, match="cannot be written to by the user"):
+        write_zim(stage, ZimMeta("custom_test", "T"), library / "t.zim")
 
 
 def test_verify_notices_a_page_that_went_missing(tmp_path):

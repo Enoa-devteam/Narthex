@@ -163,7 +163,7 @@ class Download:
         if not self.part.exists():
             self.bitmap = Bitmap(self.metalink.piece_count)
         self._stopped = False
-        self._fd = os.open(self.part, os.O_RDWR | os.O_CREAT, 0o644)
+        self._fd = os.open(self.part, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
         if self._own_client:
             self._client = self._make_client()
             self._client_generation = self._network.generation if self._network is not None else 0
@@ -423,6 +423,28 @@ class Download:
         except TimeoutError as exc:
             raise DownloadError("segment timed out") from exc
 
+    def _write_at(self, data: bytes, offset: int) -> None:
+        # Windows has no pwrite. Serialize seek and write with fd close and sync.
+        with self._fd_lock:
+            if not hasattr(os, "pwrite"):
+                os.lseek(self._fd, offset, os.SEEK_SET)
+            remaining = memoryview(data)
+            while remaining:
+                if hasattr(os, "pwrite"):
+                    written = os.pwrite(self._fd, remaining, offset)
+                else:
+                    written = os.write(self._fd, remaining)
+                if not written:
+                    raise OSError(errno.EIO, "short write")
+                offset += written
+                remaining = remaining[written:]
+
+    def _read_at_locked(self, length: int, offset: int) -> bytes:
+        if hasattr(os, "pread"):
+            return os.pread(self._fd, length, offset)
+        os.lseek(self._fd, offset, os.SEEK_SET)
+        return os.read(self._fd, length)
+
     async def _store_piece(self, index: int, offset: int, data: bytes) -> None:
         hashes = self.metalink.piece_hashes
         if hashes:
@@ -430,9 +452,15 @@ class Download:
             if digest != hashes[index]:
                 raise DownloadError(f"piece {index} is corrupt")
         try:
-            await asyncio.to_thread(os.pwrite, self._fd, data, offset)
+            await asyncio.to_thread(self._write_at, data, offset)
         except OSError as exc:
-            if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EPERM, errno.EROFS):
+            if exc.errno in (
+                errno.ENOSPC,
+                getattr(errno, "EDQUOT", -1),
+                errno.EACCES,
+                errno.EPERM,
+                errno.EROFS,
+            ):
                 raise DiskError(f"disk error: {exc.strerror or exc}") from exc
             raise
         if not self.bitmap[index]:
@@ -446,7 +474,8 @@ class Download:
         digest = hashlib.sha256()
         offset = 0
         while offset < self.metalink.size:
-            block = os.pread(self._fd, 4 * 1024 * 1024, offset)
+            with self._fd_lock:
+                block = self._read_at_locked(4 * 1024 * 1024, offset)
             if not block:
                 return False
             digest.update(block)
@@ -468,7 +497,7 @@ class Download:
             with self._fd_lock:
                 if self._stopped or self._fd < 0:
                     return
-                data = os.pread(self._fd, length, offset)
+                data = self._read_at_locked(length, offset)
             self.bitmap.set(
                 index, len(data) == length and hashlib.sha1(data).hexdigest() == hashes[index]
             )

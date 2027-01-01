@@ -182,7 +182,7 @@ async def test_enospc_aborts_immediately_without_penalizing_mirrors(tmp_path, mo
     def fake_pwrite(_fd, _data, _offset):
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(os, "pwrite", fake_pwrite)
+    monkeypatch.setattr(Download, "_write_at", fake_pwrite)
     m_a, m_b = Mirror(data), Mirror(data)
     download = Download(
         link, tmp_path / "book.zim", connections=1, client=client_for({"a": m_a, "b": m_b})

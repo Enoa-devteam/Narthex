@@ -389,8 +389,8 @@ def test_search_pagination_error_logging_and_query_limit(tmp_path: Path, caplog)
     assert r_del.status_code == 200
 
     # Broken archive in cross-book search logs warning and does not abort (F9)
-    (ctx.config.data_dir / "beta_2026-01.zim").unlink()
     ctx.pool.invalidate(str(ctx.config.data_dir / "beta_2026-01.zim"))
+    (ctx.config.data_dir / "beta_2026-01.zim").unlink()
     with caplog.at_level("WARNING"):
         r_broken = client.get("/api/search", params={"q": "water"})
     assert r_broken.status_code == 200
