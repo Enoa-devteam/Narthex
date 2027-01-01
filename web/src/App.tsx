@@ -53,7 +53,9 @@ function Shell() {
   // Ask AI is an app-style screen that manages its own panels and scrolling.
   const fullBleed = pathname.startsWith("/ask");
 
-  const links = [
+  const status = useData<{ offline: boolean }>("/api/status");
+  const localOnly = status.data?.offline ?? true;
+  const allLinks = [
     { to: "/ask", label: "Ask AI", short: "Ask", icon: "ask" },
     { to: "/search", label: "Search", short: "Search", icon: "search" },
     { to: "/library", label: "Library", short: "Library", icon: "library" },
@@ -64,6 +66,7 @@ function Shell() {
     { to: "/feeds", label: "Feeds", short: "Feeds", icon: "feeds", badge: syncing },
     { to: "/settings", label: "Settings", short: "Settings", icon: "settings" },
   ] as const;
+  const links = localOnly ? allLinks.slice(0, 3) : allLinks;
   const tabs = links.slice(0, 4);
   const overflow = links.slice(4);
   const inOverflow = overflow.some((link) => pathname.startsWith(link.to));
@@ -72,13 +75,17 @@ function Shell() {
       isActive ? "text-brand-700 dark:text-brand-400" : "text-zinc-500 dark:text-zinc-400"
     }`;
 
+  if (status.data?.offline && !links.some((link) => pathname.startsWith(link.to)) && pathname !== "/") {
+    return <Navigate to="/library" replace />;
+  }
+
   return (
     <div className="flex min-h-full flex-col md:flex-row">
       {/* Desktop: a sidebar. */}
       <nav className="sticky top-0 z-20 hidden h-screen w-52 shrink-0 flex-col border-r border-zinc-200 bg-white/90 px-3 py-5 md:flex dark:border-zinc-800 dark:bg-zinc-900/90" aria-label="Main">
         <div className="mb-5 flex items-center gap-2 px-1">
           <img src="/icon-192.png" alt="" className="h-8 w-8 rounded-lg ring-1 ring-zinc-200 dark:ring-0" />
-          <span className="font-semibold">Zim Pro</span>
+          <span className="font-semibold">{localOnly ? "Narthex · Offline" : "Narthex"}</span>
         </div>
         {links.map((link) => (
           <NavLink
@@ -99,7 +106,7 @@ function Shell() {
           </NavLink>
         ))}
         <div className="mt-auto space-y-2 pt-3">
-          <NetworkPanel />
+          {!localOnly && <NetworkPanel />}
           <ThemePicker />
         </div>
       </nav>
@@ -138,7 +145,7 @@ function Shell() {
               </NavLink>
             ))}
             <div className="mt-2 space-y-3 border-t border-zinc-200 px-1 pt-3 dark:border-zinc-800">
-              <NetworkPanel large />
+              {!localOnly && <NetworkPanel large />}
               <ThemePicker large />
             </div>
           </div>
@@ -160,7 +167,7 @@ function Shell() {
         <button className={tab(more || inOverflow)} onClick={() => setMore(!more)} aria-expanded={more}>
           <span className="relative">
             <Icon name="more" className="h-[1.35rem] w-[1.35rem]" />
-            {active + building > 0 && <span className="bg-brand-600 absolute -top-1 -right-1.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-zinc-950" />}
+            {!localOnly && active + building > 0 && <span className="bg-brand-600 absolute -top-1 -right-1.5 h-2 w-2 rounded-full ring-2 ring-white dark:ring-zinc-950" />}
           </span>
           More
         </button>

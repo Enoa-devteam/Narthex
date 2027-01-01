@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ai, providers, retrieval, websearch
+from .. import ai, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
 from ..providers import AIError, Provider
 from .library import SECRET_MASK
@@ -151,6 +151,13 @@ async def test_provider(body: ProviderTest, ctx: Context = Depends(get_context))
         raise HTTPException(502, str(exc)) from exc
 
 
+@router.get("/local")
+async def local_status(ctx: Context = Depends(get_context)):
+    if not ctx.config.offline:
+        raise HTTPException(404, "Not in offline mode")
+    return await local_model.probe(ctx.config)
+
+
 @router.get("/models")
 async def models(
     refresh: bool = False, ctx: Context = Depends(get_context)
@@ -159,6 +166,13 @@ async def models(
 
     async def load(provider: Provider) -> dict[str, Any]:
         entry: dict[str, Any] = {"provider": provider.public(), "models": [], "error": None}
+        if ctx.config.offline:
+            status = await local_model.probe(ctx.config)
+            if status.state == "ready":
+                entry["models"] = [ctx.config.local_model]
+            else:
+                entry["error"] = f"{status.state}: {status.detail}"
+            return entry
         if not provider.enabled:
             return entry  # listed so it can be turned back on, with nothing to pick
         try:
@@ -428,6 +442,8 @@ def _chat_lock(chat_id: str) -> asyncio.Lock:
 
 def _fallback_candidates(ctx: Context, primary: Provider) -> list[tuple[Provider, str]]:
     """Alternate enabled providers with a known model, for answer fallback on 429/5xx."""
+    if ctx.config.offline:
+        return []
     free_defaults = {p["id"]: p["model"] for p in providers.FREE_PROVIDERS if p["model"]}
     out: list[tuple[Provider, str]] = []
     for other in providers.list_providers(ctx.db):
@@ -465,6 +481,16 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
     then ``done`` or ``error``.
     """
     settings = ctx.db.get_settings()
+    if ctx.config.offline:
+        if (
+            (body.provider and body.provider != settings["ai_provider"])
+            or (body.model and body.model != settings["ai_model"])
+            or body.web == "on"
+        ):
+            raise HTTPException(403, "Only the selected local model and library are enabled.")
+        status = await local_model.probe(ctx.config)
+        if status.state != "ready":
+            raise HTTPException(503, f"{status.state}: {status.detail} Search is still available.")
     question = body.question.strip()
     chat = ctx.db.one("SELECT id, title FROM chats WHERE id = ?", (body.chat_id,))
     if body.chat_id and chat is None:

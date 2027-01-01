@@ -609,6 +609,7 @@ function groupByAge(chats: Chat[]): [string, Chat[]][] {
 }
 
 function History({
+  localOnly,
   chats,
   current,
   onNew,
@@ -616,6 +617,7 @@ function History({
   onChanged,
   header,
 }: {
+  localOnly: boolean;
   chats: Chat[];
   current?: string;
   onNew: () => void;
@@ -717,10 +719,10 @@ function History({
           </div>
         ))}
       </nav>
-      <Link to="/settings#ask-ai" className="muted flex items-center gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs transition hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-zinc-100">
+      {!localOnly && <Link to="/settings#ask-ai" className="muted flex items-center gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs transition hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-zinc-100">
         <Icon d={ICONS.gear} className="h-3.5 w-3.5" />
         Providers, web search and voice
-      </Link>
+      </Link>}
     </div>
   );
 }
@@ -735,7 +737,8 @@ export default function Ask() {
   const status = useData<Status>("/api/status");
   const books = useData<Book[]>("/api/books");
   const chats = useData<Chat[]>("/api/ai/chats");
-  const { groups, error: modelsError } = useModels();
+  const { groups, error: modelsError, reload: checkModels } = useModels();
+  const localOnly = status.data?.offline ?? true;
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [scope, setScope] = useState("");
@@ -937,7 +940,8 @@ export default function Ask() {
     if (deleted && deleted === chatId) navigate("/ask");
   };
 
-  const ready = !!current;
+  const localProblem = localOnly ? groups?.[0]?.error : null;
+  const ready = !!current && !localProblem;
   const waiting = status.data === null || groups === null;
   const blank = messages.length === 0 && !chatId;
   const title = chats.data?.find((chat) => chat.id === chatId)?.title;
@@ -952,6 +956,13 @@ export default function Ask() {
 
   const composer = (
     <form onSubmit={submit} className="w-full">
+      {localOnly && !waiting && !ready && (
+        <div role="status" className="mb-3 rounded-2xl border border-amber-300 p-4 text-sm">
+          <p>{localProblem ?? "Local model unavailable."}</p>
+          <button type="button" className="btn mt-2" onClick={() => checkModels(true)}>Check again</button>
+          <Link to="/search" className="ml-4 underline">Search the library</Link>
+        </div>
+      )}
       <div className="composer rounded-[1.75rem] border border-zinc-200 bg-white shadow-[0_2px_12px_-2px_rgb(0_0_0/0.08)] transition dark:border-zinc-700/80 dark:bg-zinc-900">
         <textarea
           ref={input}
@@ -959,7 +970,7 @@ export default function Ask() {
           autoFocus={!touch}
           enterKeyHint={touch ? "enter" : "send"}
           className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-5 pt-3.5 pb-1 sm:max-h-48 sm:min-h-13 sm:pt-4 text-base outline-none [field-sizing:content] placeholder:text-zinc-400"
-          placeholder={ready || waiting ? "Ask your library anything" : "Add a provider in Settings to start asking"}
+          placeholder={ready || waiting ? "Ask your library anything" : localOnly ? "Local model unavailable" : "Add a provider in Settings to start asking"}
           aria-label="Question"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -970,7 +981,7 @@ export default function Ask() {
           <Combobox value={scope} options={scopeOptions} placeholder="All books" searchPlaceholder="Search categories and books…" up className={`${PILL} max-w-[7.25rem] sm:max-w-44`} onChange={setScope}>
             <Icon d={ICONS.book} className="h-4 w-4 shrink-0" />
           </Combobox>
-          <span className="relative">
+          {localOnly ? <span className="muted text-xs">Offline</span> : <span className="relative">
             <button
               type="button"
               role="switch"
@@ -998,7 +1009,7 @@ export default function Ask() {
                 </Link>
               </span>
             )}
-          </span>
+          </span>}
           <span className="flex-1" />
           {pickerOptions.length > 0 && (
             <Combobox
@@ -1036,7 +1047,7 @@ export default function Ask() {
       </div>
     </form>
   );
-  const setup = !ready && !waiting && (
+  const setup = !localOnly && !ready && !waiting && (
     <div className="w-full rounded-2xl border border-amber-300 bg-amber-50 px-5 py-4 text-sm dark:border-amber-900 dark:bg-amber-950/40">
       <p className="font-medium">Connect a model to use Ask AI</p>
       <p className="mt-1 text-zinc-600 dark:text-zinc-300">
@@ -1048,7 +1059,7 @@ export default function Ask() {
     </div>
   );
   const history = (header?: ReactNode) => (
-    <History chats={chats.data ?? []} current={chatId} onNew={newChat} onPick={() => setDrawer(false)} onChanged={historyChanged} header={header} />
+    <History localOnly={localOnly} chats={chats.data ?? []} current={chatId} onNew={newChat} onPick={() => setDrawer(false)} onChanged={historyChanged} header={header} />
   );
 
   return (

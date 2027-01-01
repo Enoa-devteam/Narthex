@@ -207,7 +207,9 @@ def content(book_id: str, path: str, request: Request, ctx: Context = Depends(ge
         # Pages get the storage shim, so their length is that of the rewritten body.
         page: bytes | None = None
         if mimetype.split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml"):
-            page = _with_storage_shim(bytes(item.content))
+            page = bytes(item.content)
+            if not ctx.config.offline:
+                page = _with_storage_shim(page)
             size = len(page)
     except (RuntimeError, OSError, KeyError) as exc:
         ctx.pool.invalidate(book["path"])
@@ -215,6 +217,8 @@ def content(book_id: str, path: str, request: Request, ctx: Context = Depends(ge
         raise HTTPException(503, "Book unavailable, try rescanning") from None
 
     version = f"{book['uuid']}/{book.get('size', '')}/{book.get('mtime', '')}"
+    if ctx.config.offline:
+        version += "/static"
     etag = (
         '"'
         + hashlib.sha1(f"{version}/{entry.path}/{_SHIM_VERSION}".encode()).hexdigest()[:20]

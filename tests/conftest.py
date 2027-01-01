@@ -15,6 +15,8 @@ def _isolate_env(monkeypatch):
     for key in list(os.environ):
         if key.startswith("KIWIX_"):
             monkeypatch.delenv(key, raising=False)
+    # The inherited suite exercises network-enabled maintenance and provider APIs.
+    monkeypatch.setenv("KIWIX_OFFLINE", "false")
 
 
 @pytest.fixture(autouse=True)

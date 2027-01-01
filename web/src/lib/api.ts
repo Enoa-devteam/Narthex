@@ -224,6 +224,7 @@ export interface UpdateItem {
 }
 
 export interface Status {
+  offline: boolean;
   books: number;
   library_bytes: number;
   disk_free: number;
