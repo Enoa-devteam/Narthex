@@ -4,7 +4,8 @@ import re
 
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
-    r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为)\s*([^?？,，。;；]{2,60})',
+    r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为|'
+    r"Latin name|拉丁名为)\s*([^?？,，。;；]{2,60})",
     re.I,
 )
 STOP = set(
@@ -74,6 +75,16 @@ def identity_evidence(question, fact):
     explicit = REQUEST.search(question)
     if explicit:
         name = next(s for s in explicit.groups() if s).strip()
+        if re.search("Latin name|拉丁名为", question, re.I):
+            return fact["qualifier"] == "lead" and bool(
+                re.search(
+                    r"(?:from\s+(?:Neo-)?Latin|Latin name|拉丁名为)\s*"
+                    + re.escape(name)
+                    + r"(?![a-z])",
+                    quote[:200],
+                    re.I,
+                )
+            )
         if fact["qualifier"] == "alias":
             return any(
                 name.casefold() == s.strip().casefold() and name.casefold() in quote.casefold()
@@ -81,7 +92,9 @@ def identity_evidence(question, fact):
             )
         return bool(
             re.search(
-                r"(?:known as|called|又称|又稱|也叫)\s*" + re.escape(name) + r"(?![a-z])",
+                r"(?:known as|called|systematically named|systematic name|又称|又稱|也叫)\s*"
+                + re.escape(name)
+                + r"(?=\s*(?:[,./;()，。；]|$))",
                 quote[:200],
                 re.I,
             )

@@ -48,3 +48,11 @@ def test_single_han_subject_after_an_imperative():
     assert [word for word, _ in matches("请给出硅的原子序数")] == ["硅"]
     assert [word for word, _ in matches("列出氦的英文名称")] == ["氦"]
     assert not list(matches("请给出金属的分类，列出铁路的历史"))
+
+
+def test_latin_origin_requires_a_local_relation_not_just_a_dictionary():
+    q = "Which element has the Latin name aurum? Give its chemical symbol."
+    no = page("Gold", "<p>Gold is a metal. This paragraph mentions aurum in passing.</p>", q)
+    assert not adjudicate(q, [no], "searched")["claims"]
+    yes = page("Gold", "<p>Gold has its name from Latin aurum and occurs naturally.</p>", q)
+    assert {c["property"] for c in adjudicate(q, [yes], "searched")["claims"]} == {"name", "symbol"}
