@@ -7,10 +7,12 @@ answer is streamed back with numbered citations.
 """
 
 import re
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from .intent import analyse
 from .providers import AIError, split_reasoning
 from .retrieval import is_small_talk, keywords
 from .trace import Trace
@@ -120,7 +122,61 @@ def _fit_history(history: list[dict[str, str]], budget_tokens: int) -> list[dict
     return kept
 
 
-def _format_sources(sources: list[Source], budget_tokens: int, trace: Trace | None = None) -> str:
+def _complete(source, body, wanted, limit, trace):
+    """One local pass over the selected edition. Never reopen a book or call a provider."""
+    if not wanted or source.kind != "library" or not source.edition.get("uuid"):
+        return body
+    start = time.perf_counter()
+    records = [
+        r
+        for r in source.records
+        if r.get("subject") == source.title
+        and r.get("property") in wanted
+        and r.get("quote")
+        and r.get("locator")
+    ]
+    before = body[:limit]
+    missing = wanted - {r["property"] for r in records if r["quote"] in before}
+    if not missing:
+        return body
+    extra = {}
+    available = min(600, limit)
+    for record in records:
+        key = record["property"]
+        quote = record["quote"]
+        if key not in missing or key in extra or _sanitise_excerpt(quote) != quote:
+            continue
+        if len(quote) + 1 <= available:
+            extra[key] = quote
+            available -= len(quote) + 1
+    if not extra:
+        return body
+    candidate = "\n".join([*extra.values(), body])[: min(2400, limit)]
+    after = wanted - {r["property"] for r in records if r["quote"] in candidate}
+    # Do not gain one field at the expense of another or displace identity evidence.
+    keep = after < missing and all(
+        r["quote"] in candidate
+        for r in source.records
+        if r.get("property") == "name" and r["quote"] in before
+    )
+    if trace:
+        trace.data.setdefault("field_followup", []).append(
+            dict(
+                source=source.n,
+                book=source.book,
+                path=source.path,
+                missing=sorted(missing),
+                added=sorted(missing - after) if keep else [],
+                budget_chars=limit,
+                ms=round((time.perf_counter() - start) * 1000, 3),
+            )
+        )
+    return candidate if keep else body
+
+
+def _format_sources(
+    sources: list[Source], budget_tokens: int, trace: Trace | None = None, wanted=frozenset()
+) -> str:
     """Format sources in <source> delimiters, trimming or dropping trailing ones to fit budget."""
     if not sources:
         return "(The search found nothing relevant.)"
@@ -136,6 +192,7 @@ def _format_sources(sources: list[Source], budget_tokens: int, trace: Trace | No
         remaining = budget_tokens - used - overhead
         if remaining <= 0:
             break
+        body = _complete(s, body, wanted, remaining * 4, trace)
         body_tokens = estimate_tokens(body)
         if body_tokens > remaining:
             max_chars = remaining * 4
@@ -187,7 +244,8 @@ def build_messages(
     # Give sources priority (up to 70% of remaining budget, or more if history is short).
     history_tokens = sum(estimate_tokens(m["content"]) + 4 for m in history)
     source_budget = max(int(available * 0.7), available - history_tokens)
-    listing = _format_sources(sources, source_budget, trace)
+    wanted = set(analyse(question, []).fields) - {"name"}
+    listing = _format_sources(sources, source_budget, trace, wanted)
     if trace:
         trace.data["estimated_input_tokens"] = fixed + estimate_tokens(listing)
     history_budget = available - estimate_tokens(listing)
