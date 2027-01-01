@@ -1,0 +1,243 @@
+"""Build claims from local observations, never from a model's citation numbers."""
+
+import hashlib
+import json
+import re
+from collections import defaultdict
+
+from .coverage import FILAMENT, PAIR
+from .intent import NAMES, analyse
+
+LABELS = {
+    "atomic_number": ("原子序数", "atomic number"),
+    "symbol": ("化学符号", "chemical symbol"),
+    "group": ("族号", "group"),
+    "period": ("周期", "period"),
+    "melting_point": ("熔点", "melting point"),
+    "boiling_point": ("沸点", "boiling point"),
+    "mass": ("原子量", "atomic mass"),
+    "density": ("密度", "density"),
+    "date": ("日期", "date"),
+    "use": ("用途", "use"),
+}
+EXTRA = {
+    "group": r"族|\bgroup\b",
+    "period": r"[周週]期|\bperiod\b",
+    "boiling_point": r"沸[点點]|boiling point",
+    "mass": r"原子量|atomic (?:weight|mass)",
+    "density": r"密度|density",
+}
+KEYS = ("subject", "property", "value", "unit", "when", "qualifier")
+NEGATED = re.compile(r"并非|不是|并不|未证实|不确定|\b(?:not|never|uncertain|possibly)\b", re.I)
+
+
+def digest(value):
+    return hashlib.sha256(
+        json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def source_id(page):
+    return digest({**page["edition"], "path": page["path"]})
+
+
+def match_claim(claim, pages):
+    """A proposed claim must exactly match a trusted field in the body actually supplied."""
+    n = claim.get("n")
+    if type(n) is not int or n < 1:
+        return None
+    page = next((p for p in pages if p["n"] == n), None)
+    if not page or not page["edition"].get("uuid") or not claim.get("value"):
+        return None
+    for fact in page["records"]:
+        if any(fact.get(k, "") != claim.get(k, "") for k in KEYS):
+            continue
+        quote = fact.get("quote", "")
+        if not quote or quote not in page["body"] or NEGATED.search(quote):
+            continue
+        if claim.get("quote", quote) != quote or not fact.get("locator"):
+            continue
+        if fact["subject"] != page["title"] and fact["subject"] not in quote:
+            continue
+        identity = source_id(page)
+        return {
+            **{k: fact.get(k, "") for k in KEYS},
+            "n": n,
+            "source_id": identity,
+            "fragment_id": digest([identity, fact["locator"], quote]),
+            "status": "supported",
+        }
+    return None
+
+
+def validate(claims, pages, declared_sources=None):
+    verified = [match_claim(c, pages) for c in claims]
+    supported = [c for c in verified if c]
+    count = len({c["source_id"] for c in supported})
+    return dict(
+        claims=supported,
+        rejected=len(claims) - len(supported),
+        independent_sources=count,
+        valid=bool(supported) and all(verified) and declared_sources in (None, count),
+    )
+
+
+def retrieval_state(searches, *, capped=False, interrupted=False):
+    if interrupted or capped:
+        return "incomplete"
+    if not searches:
+        return "not_searched"
+    failures = sum(s["mode"] in {"unreadable", "failed"} for s in searches)
+    if failures:
+        return "service_error" if failures == len(searches) else "incomplete"
+    return "searched" if any(s["hits"] for s in searches) else "no_hits"
+
+
+def subjects(question, title):
+    """Map titles to a local alias set, never use model suggestions as proof."""
+    for group in NAMES:
+        if title.casefold() in {name.casefold() for name in group}:
+            return group
+    return (title,)
+
+
+def mentions(text, name):
+    if not name:
+        return False
+    if name.isascii():
+        return bool(re.search(r"(?<![a-z])" + re.escape(name) + r"(?![a-z])", text, re.I))
+    return name in text
+
+
+def observations(question, pages, wanted):
+    fuzzy = bool(FILAMENT.search(question))
+    for page in pages:
+        aliases = subjects(question, page["title"])
+        body = page["body"]
+        if not page["edition"].get("uuid") or not body:
+            continue
+        if re.search(r"[\[\]<>\n]", page["title"]):
+            continue
+        if any(tag not in body for tag in re.findall(r"[A-Z]{2,}-\d{3,}", question)):
+            continue
+        if fuzzy:
+            # Require the same named article to actually describe the use.
+            use = re.search(
+                r"incandescent (?:light )?(?:bulb )?filaments?|[燈灯]泡[燈灯][絲丝]", body, re.I
+            )
+            if (
+                not use
+                or use.end() > 600
+                or len(aliases) == 1
+                or NEGATED.search(body[max(0, use.start() - 40) : use.end()])
+            ):
+                continue
+            identity = source_id(page)
+            yield dict(
+                subject=page["title"],
+                property="use",
+                value="lamp filament",
+                unit="",
+                when="",
+                qualifier="",
+                n=page["n"],
+                source_id=identity,
+                fragment_id=digest([identity, {"kind": "article", "offset": 0}, body[:600]]),
+                status="supported",
+            )
+        elif not any(mentions(question, s) for s in aliases):
+            continue
+        for fact in page["records"]:
+            years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
+            if years and not any(fact.get("when", "").startswith(year) for year in years):
+                continue
+            if fact["property"] not in wanted or fact["subject"] != page["title"]:
+                continue
+            if fact["locator"].get("kind") == "paragraph":
+                # Mentions in a comparison paragraph need a second, explicit subject check.
+                if not any(mentions(fact["quote"], s) for s in aliases):
+                    continue
+            checked = match_claim(dict(fact, n=page["n"]), pages)
+            if checked:
+                yield checked
+
+
+def adjudicate(question, pages, state, *, missing=()):
+    intent = analyse(question, [])
+    zh = intent.answer_language == "zh"
+    wanted = {k for k in intent.fields if k in LABELS}
+    wanted.update(k for k, p in EXTRA.items() if re.search(p, question, re.I))
+    if FILAMENT.search(question):
+        wanted.discard("melting_point")
+        wanted.add("use")
+    if (
+        not wanted
+        and state == "searched"
+        and not re.search(r"行动|行動|operation|会议|會議|meeting", question, re.I)
+    ):
+        return None  # general questions can still offer an explicitly attributed quotation
+    claims = {}
+    if state in ("searched", "incomplete"):
+        for c in observations(question, pages, wanted):
+            key = (c["source_id"], *(c[k] for k in KEYS))
+            claims.setdefault(key, c)
+    claims = list(claims.values())
+    values = defaultdict(set)
+    covered = set()
+    by_number = {p["n"]: p for p in pages}
+    for c in claims:
+        lang = by_number[c["n"]]["edition"].get("language", "")
+        covered.add((c["property"], lang))
+        values[subjects(question, c["subject"]), c["property"]].add(
+            (c["value"], c["unit"], c["when"], c["qualifier"])
+        )
+    gap = wanted - {c["property"] for c in claims}
+    if PAIR.search(question):
+        for k in wanted:
+            if not all(
+                any((k, code) in covered for code in codes)
+                for codes in (("zh", "zho", "chi", "cmn"), ("en", "eng"))
+            ):
+                gap.add(k)
+    status = "insufficient"
+    if state in ("no_hits", "incomplete", "service_error", "not_searched"):
+        status = state
+    elif claims:
+        status = "partial" if gap or missing else "supported"
+    if any(len(v) > 1 for v in values.values()):
+        status = "conflict"
+    if not claims:
+        return dict(
+            status=status, claims=[], search=state, independent_sources=0, missing=sorted(gap)
+        )
+    lines = []
+    for c in claims:
+        n = c["n"]
+        page = by_number[n]
+        names = subjects(question, c["subject"])
+        subject = names[0] if zh else next((name for name in names if name.isascii()), names[0])
+        if zh and len(names) > 1:
+            subject += f"（{names[2]}）"
+        label = LABELS[c["property"]][0 if zh else 1]
+        value = c["value"]
+        if c["property"] == "use" and zh:
+            value = "白炽灯灯丝"
+        edition = page["edition"]
+        context = " ".join(x for x in (c["when"], c["qualifier"]) if x)
+        if status == "conflict":
+            context += " " + edition.get("date", "")
+        if PAIR.search(question):
+            lang = edition["language"]
+            context += (
+                (" 中文" if lang in ("zh", "zho", "chi", "cmn") else " 英文") if zh else " " + lang
+            )
+        context = f" ({context.strip()})" if context.strip() else ""
+        lines.append(f"{subject} {label}{context} {value} {c['unit']}".strip() + f" [{n}]")
+    return dict(
+        status=status,
+        search=state,
+        claims=claims,
+        missing=sorted(gap),
+        independent_sources=len({c["source_id"] for c in claims}),
+        lines=lines,
+    )
