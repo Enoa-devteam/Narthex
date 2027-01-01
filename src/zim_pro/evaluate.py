@@ -208,6 +208,8 @@ async def inspect_events(client, case, expected, row, frames, traced, smoke, pas
             row["answer"] = (row["answer"] if name == "delta" else "") + value
             if row["first_ms"] is None and value.strip():
                 row["first_ms"] = ms
+        elif name == "verification":
+            row["verification"] = value
         elif name == "error":
             code = str(value).partition(":")[0]
             row["failure"] = (

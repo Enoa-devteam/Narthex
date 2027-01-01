@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from .. import ai, coverage, local_model, providers, retrieval, websearch
 from ..context import Context, get_context, require_admin
+from ..guard import INSTRUCTION, Review, collect, render, supplement
 from ..intent import analyse
 from ..providers import AIError, Provider
 from ..trace import Trace
@@ -235,6 +236,7 @@ class Question(BaseModel):
     # "auto" searches the web only when the library has no good match; "on" always does.
     web: str = "auto"
     trace: Literal["off", "metadata", "passages"] = "off"
+    allow_supplement: bool = Field(default=False, strict=True)
 
 
 def _event(name: str, data: Any) -> str:
@@ -504,6 +506,9 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
     then ``done`` or ``error``.
     """
     settings = ctx.db.get_settings()
+    strict = body.web != "on"
+    if strict:
+        settings["web_mode"] = "off"
     if ctx.config.offline:
         if (
             (body.provider and body.provider != settings["ai_provider"])
@@ -552,7 +557,9 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
         # What the app did to answer, in order: each search it ran, shown like a tool call.
         steps: list[dict[str, Any]] = []
         started: dict[int, float] = {}
-        trace = Trace(body.trace) if body.trace != "off" else None
+        review = Review(body.trace) if strict else None
+        trace = review or (Trace(body.trace) if body.trace != "off" else None)
+        completed = False
         cancel_event = threading.Event()
 
         def begin(tool: str, title: str, **fields: Any) -> str:
@@ -640,7 +647,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     else:
                         plan = res
                 assert plan is not None
-                if not small_talk and not plan and intent.needs_search():
+                if not small_talk and not plan and (strict or intent.needs_search()):
                     plan = retrieval.plan_locally(question, history, note="Local library request")
                 plan.books = [b for b in plan.books if any(row["id"] == b for row in scope)]
                 queries = plan.queries
@@ -705,6 +712,8 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         detail=f"{len(candidates)} articles found in {hits} matches.",
                     )
                     rest_capped = rest[: retrieval.REST_BOOK_CAP]
+                    if review:
+                        review.capped = len(rest) > len(rest_capped)
                     if rest_capped:
                         # The rest of the library gets the main queries, lightly.
                         main = [(q, 1.0) for q in plan.queries[:2]]
@@ -731,6 +740,9 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         ):
                             if ping:
                                 yield ping
+                        if review:
+                            visited = {s["book"] for s in review.data["searches"]}
+                            review.capped |= any(r["id"] not in visited for r in rest_capped)
                         log.debug(
                             "Light search over %d/%d books took %.2f s",
                             len(rest_capped),
@@ -822,11 +834,60 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         found = [ai.public_source(s) for s in sources]
                         yield _event("sources", {"queries": queries, "sources": found})
 
-                if policy.ambiguous or (
-                    policy.missing and len(policy.missing) == len(policy.requested)
-                ):
+                if policy.ambiguous:
                     yield _event("status", "Writing the answer…")
                     for event in relay("text", policy.notice()):
+                        yield event
+                elif review:
+                    if review.state() == "service_error":
+                        yield _event("verification", {"status": "service_error", "claims": []})
+                        raise AIError("Library search failed")
+                    yield _event("status", "Writing the answer…")
+                    messages = ai.build_messages(
+                        question, history, sources, settings["ai_instructions"], trace=review
+                    )
+                    messages[0]["content"] = INSTRUCTION
+                    if policy.missing:
+                        messages[0]["content"] += " " + policy.notice()
+                    draft = ""
+                    async for ping, res in _with_heartbeat(collect(provider, model, messages)):
+                        if ping:
+                            yield ping
+                        else:
+                            draft = res
+                    yield _event("status", "Checking the collection evidence…")
+                    verdict = review.decide(question, draft, policy)
+                    final = render(question, verdict, policy)
+                    if small_talk:
+                        final = "Hello! Ask me about your collection."
+                    if body.allow_supplement:
+                        yield _event("status", "Preparing a separate unverified supplement…")
+                        prompt = [
+                            {
+                                "role": "system",
+                                "content": (
+                                    "Give a short unverified explanation from your own "
+                                    "knowledge. No links, sources or citations."
+                                ),
+                            },
+                            {"role": "user", "content": question},
+                        ]
+                        async for ping, res in _with_heartbeat(collect(provider, model, prompt)):
+                            if ping:
+                                yield ping
+                            else:
+                                extra = supplement(res)
+                                if extra:
+                                    heading = (
+                                        "模型补充（未经馆藏核实）"
+                                        if intent.answer_language == "zh"
+                                        else "Model supplement (unverified)"
+                                    )
+                                    final += f"\n\n### {heading}\n\n{extra}"
+                    if steps:
+                        steps[-1]["verification"] = verdict
+                    yield _event("verification", verdict)
+                    for event in relay("text", final):
                         yield event
                 elif web_model:
                     # A model with its own search answers by itself and reports the pages it used.
@@ -915,19 +976,37 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         "The model returned an empty reply. Try again, or pick another model in "
                         "the chat box."
                     )
+                completed = True
                 yield _event("done", {"model": used})
         except AIError as exc:
             error = str(exc)
+            if strict:
+                error = (
+                    "Library search failed."
+                    if review.state() == "service_error"
+                    else "Generation or verification failed. No answer was saved."
+                )
             yield _event("error", error)
             if used:
                 yield _event("done", {"model": used})
         except Exception as exc:
             log.exception("ask failed")
-            error = f"Something went wrong: {exc or type(exc).__name__}"
+            error = (
+                "Verification failed."
+                if strict
+                else f"Something went wrong: {exc or type(exc).__name__}"
+            )
             yield _event("error", error)
         finally:
             cancel_event.set()
-            # Also runs when the reader presses Stop, so the partial answer is kept.
+            if strict and not completed:
+                answer.clear()
+                error = error or "Cancelled before completion."
+                for item in steps:
+                    item.pop("verification", None)
+                if review:
+                    review.data.pop("verification", None)
+            # Mark unfinished work so a cancelled draft cannot become a successful answer.
             for item in steps:
                 if item["state"] == "running":
                     item["state"] = "failed" if error else "stopped"
