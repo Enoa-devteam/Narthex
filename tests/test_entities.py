@@ -54,5 +54,10 @@ def test_latin_origin_requires_a_local_relation_not_just_a_dictionary():
     q = "Which element has the Latin name aurum? Give its chemical symbol."
     no = page("Gold", "<p>Gold is a metal. This paragraph mentions aurum in passing.</p>", q)
     assert not adjudicate(q, [no], "searched")["claims"]
-    yes = page("Gold", "<p>Gold has its name from Latin aurum and occurs naturally.</p>", q)
+    yes = page(
+        "Gold",
+        "<p>Gold has its name from Latin aurum and occurs naturally. This is not a unit.</p>",
+        q,
+    )
+    assert adjudicate("拉丁名为 aurum 的金属，符号是什么？", [yes], "searched")["claims"]
     assert {c["property"] for c in adjudicate(q, [yes], "searched")["claims"]} == {"name", "symbol"}

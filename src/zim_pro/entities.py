@@ -5,7 +5,7 @@ import re
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
     r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为|'
-    r"Latin name|拉丁名为)\s*([^?？,，。;；]{2,60})",
+    r"Latin name)\s*([^?？,，。;；]{2,60})|拉丁名为\s*([a-zA-Z-]{2,60})",
     re.I,
 )
 STOP = set(
@@ -34,6 +34,16 @@ def profile_records(node, title, section, table, paragraph, text):
     if node.tag == "p" and paragraph < 4:
         intro = text(node)[:480]
         if len(intro) >= 40 and intro.casefold().startswith(title.casefold()):
+            # Avoid importing negation from unrelated sentences into a naming statement.
+            first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
+            if first != intro and re.search(
+                r"Latin|known as|called|systematic|又称|又稱|也叫", first, re.I
+            ):
+                yield record(
+                    first,
+                    dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(first)),
+                    "lead",
+                )
             yield record(
                 intro,
                 dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(intro)),
