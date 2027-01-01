@@ -89,3 +89,13 @@ def test_explicit_partial_and_untrusted_negative():
     assert result["status"] == "partial" and result["missing"] == ["symbol"]
     p["records"][0]["quote"] = p["body"] = "not atomic number 10"
     assert not adjudicate("Neon atomic number?", [p], "searched")["claims"]
+
+
+def test_property_page_is_not_a_subject_even_if_named_in_question():
+    generic = page(2, "symbol", "H")
+    generic["title"] = generic["records"][0]["subject"] = "Chemical symbol"
+    actual = page(1, "symbol", "W")
+    actual["title"] = actual["records"][0]["subject"] = "Tungsten"
+    result = adjudicate("What is the chemical symbol of tungsten?", [generic, actual], "searched")
+    assert result["status"] == "supported" and len(result["claims"]) == 1
+    assert result["claims"][0]["value"] == "W"

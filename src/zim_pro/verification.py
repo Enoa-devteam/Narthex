@@ -121,8 +121,12 @@ def mentions(text, name):
 
 def observations(question, pages, wanted):
     fuzzy = bool(FILAMENT.search(question))
+    named = {g for g in NAMES if any(mentions(question, n) for n in g)}
+    property_names = {s.casefold() for variants in LABELS.values() for s in variants}
     for page in pages:
         aliases = subjects(question, page["title"])
+        if (named and aliases not in named) or page["title"].casefold() in property_names:
+            continue
         body = page["body"]
         if not page["edition"].get("uuid") or not body:
             continue
@@ -220,7 +224,7 @@ def adjudicate(question, pages, state, *, missing=()):
         return dict(
             status=status, claims=[], search=state, independent_sources=0, missing=sorted(gap)
         )
-    lines = []
+    citations = defaultdict(list)
     for c in claims:
         n = c["n"]
         page = by_number[n]
@@ -251,7 +255,11 @@ def adjudicate(question, pages, state, *, missing=()):
             sentence = f"{subject}的{label}为 {amount}"
         else:
             sentence = f"The {label} of {subject} is {amount}"
-        lines.append(f"{sentence}{context} [{n}]" + ("。" if zh else "."))
+        citations[sentence + context].append(n)
+    lines = [
+        line + " " + "".join(f"[{n}]" for n in dict.fromkeys(numbers)) + ("。" if zh else ".")
+        for line, numbers in citations.items()
+    ]
     return dict(
         status=status,
         search=state,
