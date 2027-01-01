@@ -687,6 +687,9 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                             True,
                             cancel_event,
                             trace=trace,
+                            title_queries=tuple(
+                                retrieval.title_search.probes(question, everything)
+                            ),
                         )
                     ):
                         if ping:
