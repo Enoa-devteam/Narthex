@@ -91,3 +91,18 @@ def test_long_pronunciation_still_keeps_the_title_with_the_symbol():
     assert any(
         r["property"] == "symbol" and not r["quote"].startswith("Sample") for r in p["records"]
     )
+
+
+def test_event_year_in_intro_is_not_a_measurement_date():
+    q = "I recall a bright yellow powder invented in 1984. What is its symbol?"
+    html = (
+        "<p>Sample is a bright yellow powder. It was invented in 1984. It is not soluble.</p>"
+        "<table><tr><th>Symbol</th><td>Q</td></tr></table>"
+    )
+    p = dict(n=1, edition=dict(uuid="e"), title="Sample", path="Sample", excerpt="")
+    enrich(p, Article("Sample", "Sample", "text/html", html.encode()))
+    promote(p, q)
+    page = dict(p, body=p["excerpt"])
+    assert adjudicate(q, [page], "searched")["status"] == "supported"
+    assert not adjudicate(q.replace("1984", "1985"), [page], "searched")["claims"]
+    assert not adjudicate("Symbol of Sample in 1984?", [page], "searched")["claims"]

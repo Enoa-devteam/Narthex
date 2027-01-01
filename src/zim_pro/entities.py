@@ -42,13 +42,17 @@ def profile_records(node, title, section, table, paragraph, text):
         ):
             # Prefer a complete initial sentence when it proves all cues. Negation
             # elsewhere in the paragraph should not invalidate this shorter claim.
-            first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
-            if first != intro and len(first) >= 20:
-                yield record(
-                    first,
-                    dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(first)),
-                    "lead",
-                )
+            boundaries = re.finditer(r"(?<=[。!?])|(?<=\.)\s+", intro)
+            for index, boundary in enumerate(boundaries):
+                if index >= 2:
+                    break
+                span = intro[: boundary.start()].rstrip()
+                if span != intro and len(span) >= 20:
+                    yield record(
+                        span,
+                        dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(span)),
+                        "lead",
+                    )
             yield record(
                 intro,
                 dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(intro)),

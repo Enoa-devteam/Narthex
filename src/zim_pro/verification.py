@@ -233,8 +233,27 @@ def observations(question, pages, wanted):
                     yield families[page["n"]]
         elif (aliases in NAMES and not named) or not any(mentions(question, s) for s in aliases):
             continue
+        years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
+        # An event in the identifying description can be dated without the
+        # requested attribute itself being a time series. Require the date
+        # inside the validated introduction, never merely in a model query.
+        if len(years) == 1 and candidates and "date" not in wanted:
+            proof = candidates[page["n"]][1]
+            event = rf"\b(?:designed|discovered|invented|introduced|synthesized) in {years[0]}\b"
+            if (
+                proof
+                and proof.get("qualifier") == "lead"
+                and re.search(event, question, re.I)
+                and any(
+                    f["property"] == "name"
+                    and re.search(event, f["quote"], re.I)
+                    and digest([proof["source_id"], f["locator"], f["quote"]])
+                    == proof["fragment_id"]
+                    for f in page["records"]
+                )
+            ):
+                years = []
         for fact in page["records"]:
-            years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
             if years and not any(fact.get("when", "").startswith(year) for year in years):
                 continue
             if (
