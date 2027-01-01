@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 
 from .coverage import FILAMENT, PAIR
+from .entities import REQUEST, identity_evidence
 from .intent import NAMES, analyse, matches
 
 LABELS = {
@@ -19,6 +20,7 @@ LABELS = {
     "density": ("密度", "density"),
     "date": ("日期", "date"),
     "use": ("用途", "use"),
+    "name": ("名称", "name"),
 }
 EXTRA = {
     "group": r"族|\bgroup\b",
@@ -123,9 +125,49 @@ def observations(question, pages, wanted):
     fuzzy = bool(FILAMENT.search(question))
     named = {group for _, group in matches(question)}
     property_names = {s.casefold() for variants in LABELS.values() for s in variants}
+    candidates = {}
+    for page in pages:
+        title = page["title"]
+        if not title or title.casefold() in property_names or fuzzy:
+            continue
+        if (
+            len(title) > 1
+            and mentions(question, title)
+            and title.casefold() not in ("element", "compound")
+        ):
+            candidates[page["n"]] = (title, None)
+        for fact in page["records"]:
+            if fact["property"] == "name" and identity_evidence(question, fact):
+                proof = match_claim(dict(fact, n=page["n"]), pages)
+                if proof:
+                    candidates[page["n"]] = (title, proof)
+                    break
+    verified = {n: (t, c) for n, (t, c) in candidates.items() if c}
+    if verified or (not fuzzy and REQUEST.search(question)):
+        candidates = verified or {
+            n: (t, c)
+            for n, (t, c) in candidates.items()
+            if t.casefold() in {s.casefold() for s in REQUEST.search(question).groups() if s}
+        }
+        if len({t.casefold() for t, _ in candidates.values()}) != 1:
+            return
+    else:
+        candidates = {
+            n: (t, c) for n, (t, c) in candidates.items() if subjects(question, t) not in NAMES
+        }
+        if len(candidates) > 1:
+            titles = {t.casefold() for t, _ in candidates.values()}
+            longest = max(titles, key=len)
+            if not all(t in longest for t in titles):
+                return
+            candidates = {n: (t, c) for n, (t, c) in candidates.items() if t.casefold() == longest}
     for page in pages:
         aliases = subjects(question, page["title"])
-        if (named and aliases not in named) or page["title"].casefold() in property_names:
+        if candidates and page["n"] not in candidates:
+            continue
+        if (not candidates and named and aliases not in named) or page[
+            "title"
+        ].casefold() in property_names:
             continue
         body = page["body"]
         if not page["edition"].get("uuid") or not body:
@@ -159,13 +201,21 @@ def observations(question, pages, wanted):
                 fragment_id=digest([identity, {"kind": "article", "offset": 0}, body[:600]]),
                 status="supported",
             )
+        elif candidates:
+            proof = candidates[page["n"]][1]
+            if proof:
+                yield proof
         elif (aliases in NAMES and not named) or not any(mentions(question, s) for s in aliases):
             continue
         for fact in page["records"]:
             years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
             if years and not any(fact.get("when", "").startswith(year) for year in years):
                 continue
-            if fact["property"] not in wanted or fact["subject"] != page["title"]:
+            if (
+                fact["property"] == "name"
+                or fact["property"] not in wanted
+                or fact["subject"] != page["title"]
+            ):
                 continue
             if fact["locator"].get("kind") == "paragraph":
                 # Mentions in a comparison paragraph need a second, explicit subject check.
@@ -184,6 +234,8 @@ def adjudicate(question, pages, state, *, missing=()):
     if FILAMENT.search(question):
         wanted.discard("melting_point")
         wanted.add("use")
+    if wanted - {"name"}:
+        wanted.discard("name")  # the subject is included on every verified field
     if (
         not wanted
         and state == "searched"
@@ -247,7 +299,9 @@ def adjudicate(question, pages, state, *, missing=()):
             )
         context = f" ({context.strip()})" if context.strip() else ""
         amount = f"{value} {c['unit']}".strip()
-        if c["property"] == "use":
+        if c["property"] == "name":
+            sentence = f"对应条目为 {subject}" if zh else f"The matching article is {subject}"
+        elif c["property"] == "use":
             sentence = (
                 f"{subject}可用于制造{amount}" if zh else f"{subject} is used in lamp filaments"
             )
