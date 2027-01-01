@@ -224,7 +224,7 @@ def adjudicate(question, pages, state, *, missing=()):
         return dict(
             status=status, claims=[], search=state, independent_sources=0, missing=sorted(gap)
         )
-    citations = defaultdict(list)
+    citations = defaultdict(dict)
     for c in claims:
         n = c["n"]
         page = by_number[n]
@@ -255,9 +255,9 @@ def adjudicate(question, pages, state, *, missing=()):
             sentence = f"{subject}的{label}为 {amount}"
         else:
             sentence = f"The {label} of {subject} is {amount}"
-        citations[sentence + context].append(n)
+        citations[sentence + context].setdefault(n, c["fragment_id"])
     lines = [
-        line + " " + "".join(f"[{n}]" for n in dict.fromkeys(numbers)) + ("。" if zh else ".")
+        line + " " + "".join(f"[{n}]" for n in numbers) + ("。" if zh else ".")
         for line, numbers in citations.items()
     ]
     return dict(
@@ -267,4 +267,5 @@ def adjudicate(question, pages, state, *, missing=()):
         missing=sorted(gap),
         independent_sources=len({c["source_id"] for c in claims}),
         lines=lines,
+        citation_order=[f for group in citations.values() for f in group.values()],
     )

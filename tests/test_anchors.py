@@ -36,3 +36,24 @@ def test_attach_only_matching_fragments():
     result = destinations(sources, [entry], dict(claims=[dict(claim, source_id="old"), claim]))
     assert result[4] == sources[0]["anchor"]
     assert len(result[4]["points"]) == 1
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_sentence_order_wins_over_translated_table_order(legacy):
+    entry = dict(
+        n=2,
+        source_id="page",
+        identity=dict(language="zho", date="2025"),
+        fragments=[dict(fragment_id=k, locator={"kind": "cell"}) for k in ("a", "b")],
+    )
+    verdict = dict(
+        claims=[
+            dict(n=2, source_id="page", fragment_id=f, property=k)
+            for f, k in [("a", "symbol"), ("b", "atomic_number")]
+        ],
+        lines=["金的原子序数为 79 [1][2]。", "金的化学符号为 Au [1][2]。"],
+    )
+    if not legacy:
+        verdict["citation_order"] = ["b", "a"]
+    points = destinations([], [entry], verdict)[2]["points"]
+    assert [p["fragment"] for p in points] == ["b", "a"]

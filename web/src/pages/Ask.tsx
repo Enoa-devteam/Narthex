@@ -208,7 +208,7 @@ function SourceCard({ source, hot, onHover }: { source: Source; hot: boolean; on
       <MediaStrip media={source.media ?? []} title={source.title} />
       {source.original && (
         <a className="muted hover:text-brand-700 dark:hover:text-brand-400 mt-2 flex items-center gap-1 truncate text-xs" href={source.original} target="_blank" rel="noreferrer" title={source.original}>
-          Original page
+          外部原页
           <Icon d={ICONS.external} className="h-3 w-3 shrink-0" />
         </a>
       )}

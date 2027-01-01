@@ -3,6 +3,7 @@
 from .evidence import digest
 from .fields import extract, grid
 from .library.reader import clean_tree
+from .verification import LABELS
 
 
 def destinations(sources, entries, verdict):
@@ -17,6 +18,24 @@ def destinations(sources, entries, verdict):
             f = fragments.get(claim["fragment_id"])
             if f:
                 points.append(dict(fragment=f["fragment_id"], locator=f["locator"]))
+        order = verdict.get("citation_order", [])
+        if order:
+            indexed = {p["fragment"]: p for p in points}
+            points = [indexed[f] for f in order if f in indexed]
+        elif len(points) > 1:
+            # P3 stored the sentences but no occurrence list. A translated table
+            # can list the same attributes in a different order to the answer.
+            by_id = {c["fragment_id"]: c for c in verdict["claims"]}
+
+            def line_number(p, by_id=by_id, entry=entry):
+                field = by_id[p["fragment"]]["property"]
+                labels = LABELS.get(field, ()) if field != "use" else ("灯丝", "filaments")
+                for i, line in enumerate(verdict.get("lines", [])):
+                    if f"[{entry['n']}]" in line and any(label in line for label in labels):
+                        return i
+                return len(verdict.get("lines", []))
+
+            points.sort(key=line_number)
         result[entry["n"]] = dict(
             page=entry["source_id"],
             language=entry["identity"]["language"],
