@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: An idea for Zim Pro
+about: An idea for Narthex
 labels: enhancement
 ---
 

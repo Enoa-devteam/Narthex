@@ -13,3 +13,26 @@ dist/
 build/
 *.spec
 zims
+
+# Local Narthex deployments and evaluation materials
+/.venv-*/
+/.mcp/
+/data/
+/logs/
+/tmp/
+/evidence/
+/upstream/
+/tools/
+/Start-Narthex.cmd
+/*.pdf
+/Narthex-*.html
+/Narthex-实测与选型.md
+.env.*
+!.env.example
+*.key
+*.pem
+*.sqlite*
+*.gguf
+*.safetensors
+*.zim*
+!tests/fixtures/sample.zim
