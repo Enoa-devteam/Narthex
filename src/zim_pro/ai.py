@@ -83,6 +83,8 @@ class Source:
     media: list[dict[str, str]] = field(default_factory=list)
     # The web address the article was saved from, for books made from links.
     original: str = ""
+    edition: dict[str, str] = field(default_factory=dict)
+    sent: str = field(default="", repr=False)
 
 
 def estimate_tokens(text: str) -> int:
@@ -138,6 +140,7 @@ def _format_sources(sources: list[Source], budget_tokens: int, trace: Trace | No
             if max_chars < 120 and blocks:
                 break
             body = body[: max(60, max_chars)].rstrip() + "…"
+        s.sent = body
         if trace:
             trace.input(s, body, body_tokens > remaining)
         block = f"{header}{body}{footer}"
@@ -226,6 +229,7 @@ def library_sources(passages: list[dict[str, Any]]) -> list[Source]:
             coverage=item["coverage"],
             media=item.get("media", []),
             original=item.get("original", ""),
+            edition={k: item["row"].get(k, "") for k in ("uuid", "language", "date")},
         )
         for index, item in enumerate(passages, 1)
     ]
@@ -283,6 +287,7 @@ def web_messages(
 
 def public_source(source: Source) -> dict[str, Any]:
     data = asdict(source)
+    del data["sent"]
     del data["coverage"]
     # For display only: drop Markdown markup and the title the excerpt usually opens with.
     plain = re.sub(r"[*_`#>|]+|-{3,}|!?\[([^\]]*)\]\([^)]*\)", r"\1", source.excerpt)

@@ -301,7 +301,7 @@ class Database:
     """A single shared SQLite connection, serialised with a lock."""
 
     BUSY_TIMEOUT_MS = 15000
-    SCHEMA_VERSION = 2
+    SCHEMA_VERSION = 3
 
     def __init__(self, path: Path | str):
         self.local: Config | None = None
@@ -397,6 +397,14 @@ class Database:
                     "WHERE state IN ('queued', 'processing', 'paused')"
                 )
                 self._conn.execute("PRAGMA user_version = 2")
+        if version < 3:
+            with self.transaction():
+                self._conn.execute(
+                    "CREATE TABLE IF NOT EXISTS answer_evidence ("
+                    "message_id INTEGER PRIMARY KEY REFERENCES chat_messages(id) ON DELETE CASCADE,"
+                    "payload TEXT NOT NULL)"
+                )
+                self._conn.execute("PRAGMA user_version = 3")
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
