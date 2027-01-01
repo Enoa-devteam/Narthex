@@ -20,7 +20,7 @@ def test_header_spans_measures_and_time():
         ("X", "1.5", "2025"),
     ]
     assert densities[1]["locator"] == dict(
-        kind="cell", table=1, row=4, column=3, section=["Survey", "Results"]
+        kind="cell", table=1, row=4, column=3, subject_column=1, section=["Survey", "Results"]
     )
     assert densities[0]["unit"] == "g/cm³"
 
@@ -65,3 +65,16 @@ def test_long_symbol_etymology_preserves_exact_cell_prefix_in_prompt():
     record = item["records"][0]
     assert record["value"] == "Xe" and record["quote"] in item["excerpt"]
     assert "origin" in record["original"] and "origin" not in record["quote"]
+
+
+def test_tabular_subject_can_follow_the_property():
+    page = article("""<table><tr><th>Z</th><th>Symbol</th><th>Name</th></tr>
+    <tr><td>1</td><td>H</td><td>Hydrogen</td></tr>
+    <tr><td>2</td><td>He</td><td>Helium</td></tr></table>""")
+    item = dict(excerpt="summary")
+    fields.enrich(item, page)
+    assert [(r["subject"], r["value"]) for r in item["records"]] == [
+        ("Hydrogen", "H"),
+        ("Helium", "He"),
+    ]
+    assert item["excerpt"] == "summary"

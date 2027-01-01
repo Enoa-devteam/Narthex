@@ -105,12 +105,24 @@ def table_records(table, number, section, subject):
             if len(set(headers.values())) == 1:
                 headers = {}
             continue
-        name = (
-            first
-            if headers.get(1, "").casefold()
-            in ("name", "element", "subject", "名称", "名稱", "元素", "项目", "項目")
-            else subject
+        subject_column = next(
+            (
+                col
+                for col, label in headers.items()
+                if label.casefold()
+                in ("name", "element", "subject", "名称", "名稱", "元素", "项目", "項目")
+            ),
+            None,
         )
+        if subject_column is not None:
+            name = cells.get(subject_column, ("",))[0]
+            if not name:
+                continue
+        elif len(headers) > 2:
+            # A multi-entity table without a recognised subject column is not an infobox.
+            continue
+        else:
+            name = subject
         dated = next(
             (
                 v
@@ -141,6 +153,9 @@ def table_records(table, number, section, subject):
                 record = parse_cell(field, raw, name, where, time[0] if time else "")
                 if record:
                     record["original"] = value
+                    if subject_column:
+                        record["locator"]["subject_column"] = subject_column
+                        record["quote"] = name + " | " + record["quote"]
                     if record["when"]:
                         record["quote"] += " | " + record["when"]
                     yield record
