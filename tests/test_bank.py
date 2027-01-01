@@ -1,0 +1,27 @@
+import pytest
+from benchmarks.bank import PROTOCOL, load, make_conflicts, validate
+from libzim.reader import Archive
+
+from zim_pro.library.reader import read_article
+
+
+def test_frozen_cases_and_entity_isolation():
+    dev, test = load("regression"), load("acceptance")
+    validate(dev, test)
+    assert sum(x["answerable"] for x in test) == 85
+    assert PROTOCOL["trials"] == ["app_cold", "warm", "warm"]
+    assert PROTOCOL["new_session_per_trial"]
+    assert dev[0]["baseline"]["queries"][0] == "钨 元素符号"
+    test[0]["entity"] = "tungsten"
+    with pytest.raises(ValueError, match="leakage"):
+        validate(dev, test)
+
+
+def test_public_conflict_pages(tmp_path):
+    archive = Archive(str(make_conflicts(tmp_path)))
+    for case in load("acceptance"):
+        if case["category"] == "conflict":
+            assert len(set(case["fields"].values())) == 2
+            for _, path in case["sources"]:
+                article = read_article(archive, path)
+                assert case["fields"][path[-1]] in article.content.decode()

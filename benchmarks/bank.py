@@ -1,0 +1,131 @@
+"""Validate the frozen split, optionally read back every positive reference."""
+
+import argparse
+import json
+import re
+import unicodedata
+from collections import Counter
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parent
+PROTOCOL = json.loads((ROOT / "protocol.json").read_text(encoding="utf8"))
+COUNTS = dict(direct=30, alias=15, fuzzy=15, bilingual=15, multi=10, absent=10, conflict=5)
+
+
+def load(name):
+    return [
+        json.loads(line)
+        for line in (ROOT / f"{name}.jsonl").read_text(encoding="utf8").splitlines()
+    ]
+
+
+def norm(text):
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", text)).casefold()
+
+
+def validate(regression, acceptance):
+    if Counter(x["category"] for x in acceptance) != COUNTS:
+        raise ValueError("Expected 100 questions with frozen category counts")
+    if Counter(x["id"] for x in regression) != Counter(PROTOCOL["failure_conditions"].keys()):
+        raise ValueError("Invalid seven-question regression set")
+    dev = {norm(x["entity"]) for x in regression}
+    holdout = {norm(x["entity"]) for x in acceptance}
+    references = {tuple(ref) for x in regression for ref in x["sources"]}
+    if (
+        dev & holdout
+        or len(holdout) != 100
+        or any(tuple(ref) in references for x in acceptance for ref in x["sources"])
+    ):
+        raise ValueError("Entity or source leakage")
+    rows = regression + acceptance
+    for key in ("id", "question"):
+        if len({norm(x[key]) for x in rows}) != len(rows):
+            raise ValueError(f"Duplicate {key}")
+    for x in rows:
+        refs = {ref[0] for ref in x["sources"]}
+        if not x["scope"] or not refs <= set(x["scope"]) <= PROTOCOL["archives"].keys():
+            raise ValueError(x["id"])
+        if x["answerable"] != (x["category"] not in ("absent", "conflict")):
+            raise ValueError(x["id"])
+        if x["category"] == "bilingual" and refs != {"zh", "en"}:
+            raise ValueError(x["id"])
+        if x["category"] == "absent":
+            if x["sources"] or x["fields"]:
+                raise ValueError(x["id"])
+        elif not x["sources"] or not x["fields"] or not all(x["fields"].values()):
+            raise ValueError(x["id"])
+
+
+def make_conflicts(directory):
+    from zim_pro.builder.writer import Stage, ZimMeta, write_zim
+
+    spec = PROTOCOL["archives"]["synthetic"]
+    target = directory / spec["file"]
+    if target.exists():
+        raise FileExistsError(target)
+    with TemporaryDirectory() as tmp:
+        stage = Stage(Path(tmp))
+        for row in load("conflicts"):
+            text = row["text"]
+            stage.add_page(
+                row["path"],
+                text.split("。")[0] + row["path"],
+                f"<html><body><p>{text}</p></body></html>",
+                text,
+            )
+        stage.main = "case1/甲"
+        write_zim(
+            stage, ZimMeta(spec["book"], "模拟台账", language="zho", date=spec["date"]), target
+        )
+    return target
+
+
+def verify(directory):
+    from libzim.reader import Archive
+
+    from zim_pro.library.reader import html_to_text, read_article
+
+    archives = {}
+    for key in ("zh", "en"):
+        spec = PROTOCOL["archives"][key]
+        a = Archive(str(directory / spec["file"]))
+        if str(a.uuid) != spec["uuid"] or a.get_metadata("Date").decode() != spec["date"]:
+            raise ValueError(f"Wrong snapshot: {key}")
+        archives[key] = a
+    conflicts = {r["path"]: r["text"] for r in load("conflicts")}
+    for row in load("acceptance") + load("regression"):
+        for lang, path in row["sources"]:
+            if lang == "synthetic":
+                if row["fields"][path[-1]] not in conflicts[path]:
+                    raise ValueError(path)
+                continue
+            article = read_article(archives[lang], path)
+            if not article or article.path != path:
+                raise ValueError(path)
+            text = html_to_text(article.content)
+            for key, value in row["fields"].items():
+                if key == "name" and value == "钨" and lang == "en":
+                    value = "Tungsten"
+                if key == "number" or key == "neutrons":
+                    present = re.search(r"(?<![0-9])" + value + r"(?![0-9])", text)
+                elif key == "symbol":
+                    present = re.search(r"(?<![A-Za-z])" + value + r"(?![A-Za-z])", text)
+                else:
+                    present = norm(value) in norm(text)
+                if not present:
+                    raise ValueError((row["id"], path, key, value))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data", type=Path)
+    parser.add_argument("--build-conflicts", type=Path)
+    args = parser.parse_args()
+    validate(load("regression"), load("acceptance"))
+    print("Seven regression and 100 independent cases validated")
+    if args.data:
+        verify(args.data)
+        print("All positive references resolved with matching fields")
+    if args.build_conflicts:
+        print(make_conflicts(args.build_conflicts))
