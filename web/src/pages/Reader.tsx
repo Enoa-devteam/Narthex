@@ -18,7 +18,14 @@ export default function Reader() {
   const [book, setBook] = useState<Book | null>(null);
   const [missing, setMissing] = useState(false);
   // The iframe navigates on its own; `src` is only set when we send it somewhere.
-  const [src, setSrc] = useState(() => contentUrl(bookId, initialPath));
+  const [src, setSrc] = useState(() => {
+    const query = new URLSearchParams(window.location.search);
+    const target = contentUrl(bookId, initialPath);
+    if (!query.has("nx_source") && !query.has("nx_fragment")) return target;
+    const pinned = new URLSearchParams({nx_source: query.get("nx_source") ?? ""});
+    if (query.has("nx_fragment")) pinned.set("nx_fragment", query.get("nx_fragment")!);
+    return target + "?" + pinned + (pinned.has("nx_fragment") ? "#narthex-passage" : "");
+  });
   const [query, setQuery] = useState("");
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -141,9 +148,9 @@ export default function Reader() {
   if (missing) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <p className="font-medium">This book is not in the library.</p>
+        <p className="font-medium">原版资料已不可用，请返回会话查看留存的摘录。</p>
         <Link className="btn" to="/library">
-          Back to library
+          返回馆藏
         </Link>
       </div>
     );
@@ -152,7 +159,7 @@ export default function Reader() {
   return (
     <div className="flex h-[var(--vvh,100dvh)] flex-col">
       <header className="flex shrink-0 items-center gap-2 border-b border-zinc-200 bg-white px-2 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
-        <Link to="/library" className="btn px-2" title="Back to library">
+        <Link to="/library" className="btn px-2" title="返回馆藏">
           ←<span className="hidden sm:inline"> Library</span>
         </Link>
         {book && <BookIcon src={bookIcon(book)} title={book.title} size={28} />}
