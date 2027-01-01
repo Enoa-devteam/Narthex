@@ -118,13 +118,20 @@ def language_codes(row):
 
 
 def matches(text):
-    # Avoid ambiguous substrings in descriptive questions and compound aliases.
-    text = re.sub(r"合金|金[属屬融钱錢额額]|资金|基金|[银銀]行", " ", text)
+    """A single Han character inside an unrelated noun is not an entity mention."""
     for group in NAMES:
-        for word in group:
-            if word in ("银", "銀") and re.search(r"水[银銀]", text):
-                continue
-            pattern = rf"(?<![a-z]){word}(?![a-z])" if word.isascii() else word
+        for word in dict.fromkeys(group):
+            term = re.escape(word)
+            if word.isascii():
+                pattern = rf"(?<![a-z]){term}(?![a-z])"
+            elif len(word) == 1:
+                # Require a boundary or a grammatical cue on BOTH sides. Keep
+                # longer aliases intact, e.g. 水银 must never also identify 银.
+                left = r"(?<![\u3400-\u9fff])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
+                right = r"(?![\u3400-\u9fff])|(?=元素|原子|化学|符号|[的在和与及是])"
+                pattern = rf"(?:{left}){term}(?:{right})"
+            else:
+                pattern = term
             if re.search(pattern, text, re.I):
                 yield word, group
                 break
