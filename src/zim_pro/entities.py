@@ -16,6 +16,18 @@ find tell often used about reference material substance according popular""".spl
 )
 
 
+def alias_names(cell):
+    """Keep line and list boundaries while retaining inline emphasis inside a name."""
+    parts = []
+    for node in cell.traverse(include_text=True):
+        if node.tag == "-text":
+            parts.append(node.text())
+        elif node.tag in ("li", "br", "div", "p"):
+            parts.append("\n")
+    lines = ALIAS.sub("", " ".join(parts).strip())
+    return [" ".join(s.split()) for s in re.split(r"\n|[,，;；、](?!\d)", lines) if s.strip()]
+
+
 def profile_records(node, title, section, table, paragraph, text):
     def record(quote, loc, kind):
         return dict(
@@ -68,9 +80,7 @@ def profile_records(node, title, section, table, paragraph, text):
                 label += " " + text(first)
             if len(label) <= 480:
                 fact = record(label, dict(kind="cell", table=1, row=row, column=col), "alias")
-                fact["names"] = [text(li) for li in first.css("li")] or re.split(
-                    "[,，;；、]", ALIAS.sub("", label)
-                )
+                fact["names"] = alias_names(first)
                 yield fact
 
 
@@ -102,9 +112,10 @@ def identity_evidence(question, fact):
             )
         return bool(
             re.search(
-                r"(?:known as|called|systematically named|systematic name|又称|又稱|也叫)\s*"
+                r"(?:known as|called|systematically named|systematic name|又称|又稱|也叫|"
+                r"英[语語文](?:名[称稱]?)?\s*[:：]|中文名\s*[:：])\s*"
                 + re.escape(name)
-                + r"(?=\s*(?:[,./;()，。；]|$))",
+                + r"(?=\s*(?:[,./;()，。；（）]|$))",
                 quote[:200],
                 re.I,
             )
