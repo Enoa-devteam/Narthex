@@ -138,6 +138,7 @@ class Plan:
     books: list[str] = field(default_factory=list)
     # Set when the plan was made without the model, and why.
     note: str = ""
+    aliases: list[str] = field(default_factory=list)
 
     def __bool__(self) -> bool:
         return bool(self.queries)
@@ -360,6 +361,7 @@ def search_list(the_plan: Plan) -> list[tuple[str, float]]:
     for term in the_plan.keywords:
         tied = f"{term} {subject}" if subject and subject not in term.split() else term
         searches.append((tied, KEYWORD_WEIGHT))
+    searches.extend((alias, 1.0) for alias in the_plan.aliases)
     return list(dict.fromkeys(searches))
 
 
