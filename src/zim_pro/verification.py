@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 
 from .coverage import FILAMENT, PAIR
-from .intent import NAMES, analyse
+from .intent import NAMES, analyse, matches
 
 LABELS = {
     "atomic_number": ("原子序数", "atomic number"),
@@ -121,7 +121,7 @@ def mentions(text, name):
 
 def observations(question, pages, wanted):
     fuzzy = bool(FILAMENT.search(question))
-    named = {g for g in NAMES if any(mentions(question, n) for n in g)}
+    named = {group for _, group in matches(question)}
     property_names = {s.casefold() for variants in LABELS.values() for s in variants}
     for page in pages:
         aliases = subjects(question, page["title"])
@@ -159,7 +159,7 @@ def observations(question, pages, wanted):
                 fragment_id=digest([identity, {"kind": "article", "offset": 0}, body[:600]]),
                 status="supported",
             )
-        elif not any(mentions(question, s) for s in aliases):
+        elif (aliases in NAMES and not named) or not any(mentions(question, s) for s in aliases):
             continue
         for fact in page["records"]:
             years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)

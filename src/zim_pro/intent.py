@@ -15,6 +15,92 @@ NAMES = (
     ("铀", "鈾", "Uranium"),
     ("钠", "鈉", "Sodium"),
     ("铂", "鉑", "Platinum"),
+    ("金", "金", "Gold", "Aurum"),
+    ("银", "銀", "Silver", "Argentum"),
+    ("铜", "銅", "Copper", "Cuprum"),
+    ("铁", "鐵", "Iron", "Ferrum"),
+    ("汞", "汞", "Mercury", "水银", "水銀", "Hydrargyrum"),
+    ("钾", "鉀", "Potassium", "Kalium"),
+    ("铅", "鉛", "Lead", "Plumbum"),
+    ("锡", "錫", "Tin", "Stannum"),
+    ("锑", "銻", "Antimony", "Stibium"),
+    ("硫", "硫", "Sulfur", "Sulphur"),
+    ("铯", "銫", "Caesium", "Cesium"),
+    ("铍", "鈹", "Beryllium"),
+    ("硼", "硼", "Boron"),
+    ("碳", "碳", "Carbon"),
+    ("氢", "氫", "Hydrogen"),
+    ("氦", "氦", "Helium"),
+    ("氮", "氮", "Nitrogen"),
+    ("氧", "氧", "Oxygen"),
+    ("氟", "氟", "Fluorine"),
+    ("氖", "氖", "Neon"),
+    ("镁", "鎂", "Magnesium"),
+    ("磷", "磷", "Phosphorus"),
+    ("氯", "氯", "Chlorine"),
+    ("氩", "氬", "Argon"),
+    ("钙", "鈣", "Calcium"),
+    ("钪", "鈧", "Scandium"),
+    ("钒", "釩", "Vanadium"),
+    ("铬", "鉻", "Chromium"),
+    ("锰", "錳", "Manganese"),
+    ("钴", "鈷", "Cobalt"),
+    ("镍", "鎳", "Nickel"),
+    ("锌", "鋅", "Zinc"),
+    ("镓", "鎵", "Gallium"),
+    ("锗", "鍺", "Germanium"),
+    ("砷", "砷", "Arsenic"),
+    ("硒", "硒", "Selenium"),
+    ("溴", "溴", "Bromine"),
+    ("氪", "氪", "Krypton"),
+    ("铷", "銣", "Rubidium"),
+    ("锶", "鍶", "Strontium"),
+    ("钇", "釔", "Yttrium"),
+    ("锆", "鋯", "Zirconium"),
+    ("铌", "鈮", "Niobium"),
+    ("钼", "鉬", "Molybdenum"),
+    ("锝", "鍀", "Technetium"),
+    ("钌", "釕", "Ruthenium"),
+    ("铑", "銠", "Rhodium"),
+    ("钯", "鈀", "Palladium"),
+    ("镉", "鎘", "Cadmium"),
+    ("铟", "銦", "Indium"),
+    ("碲", "碲", "Tellurium"),
+    ("碘", "碘", "Iodine"),
+    ("氙", "氙", "Xenon"),
+    ("钡", "鋇", "Barium"),
+    ("镧", "鑭", "Lanthanum"),
+    ("铈", "鈰", "Cerium"),
+    ("镨", "鐠", "Praseodymium"),
+    ("钕", "釹", "Neodymium"),
+    ("钷", "鉕", "Promethium"),
+    ("钐", "釤", "Samarium"),
+    ("铕", "銪", "Europium"),
+    ("钆", "釓", "Gadolinium"),
+    ("铽", "鋱", "Terbium"),
+    ("镝", "鏑", "Dysprosium"),
+    ("钬", "鈥", "Holmium"),
+    ("铒", "鉺", "Erbium"),
+    ("铥", "銩", "Thulium"),
+    ("镱", "鐿", "Ytterbium"),
+    ("镥", "鎦", "Lutetium"),
+    ("铪", "鉿", "Hafnium"),
+    ("钽", "鉭", "Tantalum"),
+    ("铼", "錸", "Rhenium"),
+    ("锇", "鋨", "Osmium"),
+    ("铱", "銥", "Iridium"),
+    ("铊", "鉈", "Thallium"),
+    ("铋", "鉍", "Bismuth"),
+    ("钋", "釙", "Polonium"),
+    ("砹", "砈", "Astatine"),
+    ("氡", "氡", "Radon"),
+    ("钫", "鍅", "Francium"),
+    ("镭", "鐳", "Radium"),
+    ("锕", "錒", "Actinium"),
+    ("钍", "釷", "Thorium"),
+    ("镤", "鏷", "Protactinium"),
+    ("镎", "錼", "Neptunium"),
+    ("钚", "鈽", "Plutonium"),
 )
 FIELDS = {
     "symbol": r"(?:元素|化[学學])?符[号號]|\bsymbol\b",
@@ -32,9 +118,20 @@ def language_codes(row):
 
 
 def matches(text):
+    """A single Han character inside an unrelated noun is not an entity mention."""
     for group in NAMES:
-        for word in group:
-            pattern = rf"(?<![a-z]){word}(?![a-z])" if word.isascii() else word
+        for word in dict.fromkeys(group):
+            term = re.escape(word)
+            if word.isascii():
+                pattern = rf"(?<![a-z]){term}(?![a-z])"
+            elif len(word) == 1:
+                # Require a boundary or a grammatical cue on BOTH sides. Keep
+                # longer aliases intact, e.g. 水银 must never also identify 银.
+                left = r"(?<![\u3400-\u9fff])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
+                right = r"(?![\u3400-\u9fff])|(?=元素|原子|化学|符号|[的在和与及是])"
+                pattern = rf"(?:{left}){term}(?:{right})"
+            else:
+                pattern = term
             if re.search(pattern, text, re.I):
                 yield word, group
                 break

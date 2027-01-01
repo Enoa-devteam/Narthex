@@ -871,7 +871,11 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     verdict = review.decide(question, draft, policy)
                     final = render(question, verdict, policy)
                     if small_talk:
-                        final = "Hello! Ask me about your collection."
+                        final = (
+                            "你好，请问想查什么资料？"
+                            if intent.answer_language == "zh"
+                            else "Hello! Ask me about your collection."
+                        )
                     if body.allow_supplement:
                         yield _event("status", "Preparing a separate unverified supplement…")
                         prompt = [
@@ -898,6 +902,12 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                                     final += f"\n\n### {heading}\n\n{extra}"
                     if steps:
                         steps[-1]["verification"] = verdict
+                    snapshots = [
+                        view
+                        for source in saved_sources
+                        if (view := evidence.snapshot(source, ctx.config.admin_token))
+                    ]
+                    yield _event("evidence", snapshots)
                     yield _event("verification", verdict)
                     for event in relay("text", final):
                         yield event

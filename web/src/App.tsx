@@ -4,6 +4,7 @@ import type { UpdateItem } from "./lib/api";
 import { NetworkPanel } from "./Network";
 import { ThemePicker } from "./ThemePicker";
 import { useData, useLive } from "./lib/live";
+import OfflineSettings from "./pages/OfflineSettings";
 import Ask from "./pages/Ask";
 import Catalog from "./pages/Catalog";
 import Create from "./pages/Create";
@@ -56,17 +57,17 @@ function Shell() {
   const status = useData<{ offline: boolean }>("/api/status");
   const localOnly = status.data?.offline ?? true;
   const allLinks = [
-    { to: "/ask", label: "Ask AI", short: "Ask", icon: "ask" },
-    { to: "/search", label: "Search", short: "Search", icon: "search" },
-    { to: "/library", label: "Library", short: "Library", icon: "library" },
+    { to: "/ask", label: "馆藏问答", short: "问答", icon: "ask" },
+    { to: "/search", label: "检索", short: "检索", icon: "search" },
+    { to: "/library", label: "馆藏", short: "馆藏", icon: "library" },
     { to: "/updates", label: "Updates", short: "Updates", icon: "updates", badge: updates.data?.update_count },
     { to: "/downloads", label: "Downloads", short: "Downloads", icon: "downloads", badge: active },
     { to: "/catalog", label: "Catalog", short: "Catalog", icon: "catalog" },
     { to: "/create", label: "Create", short: "Create", icon: "create", badge: building },
     { to: "/feeds", label: "Feeds", short: "Feeds", icon: "feeds", badge: syncing },
-    { to: "/settings", label: "Settings", short: "Settings", icon: "settings" },
+    { to: "/settings", label: "设置", short: "设置", icon: "settings" },
   ] as const;
-  const links = localOnly ? allLinks.slice(0, 3) : allLinks;
+  const links = localOnly ? [...allLinks.slice(0, 3), allLinks[8]] : allLinks;
   const tabs = links.slice(0, 4);
   const overflow = links.slice(4);
   const inOverflow = overflow.some((link) => pathname.startsWith(link.to));
@@ -85,7 +86,7 @@ function Shell() {
       <nav className="sticky top-0 z-20 hidden h-screen w-52 shrink-0 flex-col border-r border-zinc-200 bg-white/90 px-3 py-5 md:flex dark:border-zinc-800 dark:bg-zinc-900/90" aria-label="Main">
         <div className="mb-5 flex items-center gap-2 px-1">
           <img src="/icon-192.png" alt="" className="h-8 w-8 rounded-lg ring-1 ring-zinc-200 dark:ring-0" />
-          <span className="font-semibold">{localOnly ? "Narthex · Offline" : "Narthex"}</span>
+          <span className="font-semibold">{localOnly ? "Narthex · 离线" : "Narthex"}</span>
         </div>
         {links.map((link) => (
           <NavLink
@@ -177,6 +178,7 @@ function Shell() {
 }
 
 export default function App() {
+  const localOnly = useData<{ offline: boolean }>("/api/status").data?.offline ?? true;
   return (
     <Routes>
       <Route path="/read/:bookId/*" element={<Reader />} />
@@ -191,7 +193,7 @@ export default function App() {
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/create" element={<Create />} />
         <Route path="/feeds" element={<Feeds />} />
-        <Route path="/settings" element={<Settings />} />
+        <Route path="/settings" element={localOnly ? <OfflineSettings /> : <Settings />} />
         <Route path="*" element={<Navigate to="/ask" replace />} />
       </Route>
     </Routes>
