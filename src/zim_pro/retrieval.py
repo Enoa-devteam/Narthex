@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import titles as title_search
 from .context import Context
 from .library import search as zim_search
 from .library.article import media, source_url, to_markdown
@@ -378,6 +379,7 @@ def search_books(
     cancel: threading.Event | None = None,
     deadline: float | None = None,
     trace: Trace | None = None,
+    title_queries: tuple[str, ...] = (),
 ) -> int:
     """Run each ``(query, weight)`` in each book, adding what is found to ``candidates``.
 
@@ -442,6 +444,10 @@ def search_books(
                     entry["found_by"].add(query)
                     hits += 1
                 break
+        if title_queries:
+            hits += title_search.add_titles(
+                archive, row, title_queries, candidates, trace, cancel, deadline
+            )
     return hits
 
 
@@ -530,9 +536,7 @@ def rank(
             candidate["score"] *= 0.4  # a translation of an article that is also here in full
     shortlist: list[dict[str, Any]] = []
     taken: dict[str, int] = {}
-    for pos, candidate in enumerate(sorted(candidates.values(), key=lambda c: -c["score"]), 1):
-        if trace:
-            trace.mark(candidate, weighted_rank=pos, weighted_score=candidate["score"])
+    for candidate in title_search.reading_order(candidates.values(), trace):
         if len(shortlist) >= CANDIDATES:
             if trace:
                 continue
@@ -546,7 +550,7 @@ def rank(
         shortlist.append(candidate)
         if trace:
             trace.mark(candidate, shortlist=len(shortlist), reason="read_failure")
-    best = shortlist[0]["score"] if shortlist else 1.0
+    best = max((c["score"] for c in shortlist), default=0) or 1.0
 
     read = []
     for candidate in shortlist:
@@ -560,7 +564,13 @@ def rank(
             continue
         if trace:
             trace.mark(candidate, read=True, canonical=article.path, reason="empty")
-        coverage, extra_coverage, excerpt = _passages(to_markdown(article), terms, extra)
+        text = to_markdown(article)
+        if candidate.get("exact") and title_search.disambiguation(article.title, text):
+            if trace:
+                trace.mark(candidate, reason="disambiguation")
+            candidate["ambiguous"] = True
+            continue
+        coverage, extra_coverage, excerpt = _passages(text, terms, extra)
         if not excerpt.strip():
             continue
         # How much of the title is about the subject: "Causes of World War I" is, a long
@@ -568,6 +578,8 @@ def rank(
         title_words = set(keywords(article.title or candidate["title"]))
         on_topic = len(title_words & (terms | extra)) / max(1, len(title_words))
         final = candidate["score"] / best + 2 * coverage + 0.7 * extra_coverage + 0.8 * on_topic
+        if candidate.get("exact"):
+            final += 1.5
         if trace:
             trace.mark(candidate, final_score=final, coverage=coverage, reason="source_limit")
         read.append(
