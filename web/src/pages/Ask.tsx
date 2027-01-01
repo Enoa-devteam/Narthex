@@ -1,3 +1,4 @@
+import { readings, sections, type Verdict, type Snapshot } from "../lib/sections";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { createPortal } from "react-dom";
@@ -34,6 +35,7 @@ interface Source {
 }
 /** One thing the app did to answer: a search it ran, shown like a tool call. */
 interface Step {
+  verification?: Verdict;
   tool: "plan" | "library" | "web";
   title: string;
   state: "running" | "done" | "failed" | "stopped";
@@ -47,6 +49,8 @@ interface Step {
   seconds?: number;
 }
 interface Message {
+  verification?: Verdict;
+  evidence?: Snapshot[];
   role: "user" | "assistant";
   content: string;
   sources?: Source[];
@@ -81,16 +85,11 @@ const MODEL_KEY = "kiwix-ask-model";
 
 const SUGGESTIONS: Record<string, [string, string][]> = {
   wikipedia: [
-    ["Explain", "How do vaccines train the immune system?"],
-    ["Summarise", "What caused the First World War?"],
+    ["查字段", "金元素的化学符号和原子序数是什么？"],
+    ["双语核对", "请用中英文资料分别核对钨的原子序数。"],
   ],
-  devdocs: [
-    ["Code", "How do I reverse a list in Python?"],
-    ["Code", "What does git rebase do, and when should I use it?"],
-  ],
-  stack_exchange: [["How-to", "How do I free up disk space on Ubuntu?"]],
-  iFixit: [["Repair", "How do I replace a cracked phone screen?"]],
-  other: [["Survival", "How can I make water safe to drink in an emergency?"]],
+  devdocs: [["开发文档", "Python 如何反转列表？"]],
+  other: [["定位原文", "馆藏中有哪些关于白炽灯灯丝的条目？"]],
 };
 
 function Icon({ d, className = "h-4 w-4" }: { d: string; className?: string }) {
@@ -213,7 +212,7 @@ function SourceCard({ source, hot, onHover }: { source: Source; hot: boolean; on
 const sourceCounts = (sources: Source[]) => {
   const library = sources.filter((s) => !isWeb(s)).length;
   const web = sources.length - library;
-  return [library && `${library} from your library`, web && `${web} from the web`].filter(Boolean).join(" · ");
+  return [library && `${library} 条馆藏`, web && `${web} 条网页`].filter(Boolean).join(" · ");
 };
 
 /** On screens too narrow for a sources column, the sources slide in from the right. */
@@ -228,15 +227,15 @@ function SourcesPanel({ sources, hot, onClose }: { sources: Source[]; hot: numbe
   }, [hot, onClose]);
   return createPortal(
     <div className="fixed inset-x-0 z-[60]" style={{ top: "var(--vv-top, 0px)", height: "var(--vvh, 100dvh)" }}>
-      <button className="fade absolute inset-0 bg-black/45" aria-label="Close sources" onClick={onClose} />
+      <button className="fade absolute inset-0 bg-black/45" aria-label="关闭资料" onClick={onClose} />
       <aside
         role="dialog"
-        aria-label="Sources"
+        aria-label="查阅资料"
         className="slide-in absolute inset-y-0 right-0 flex w-[88vw] max-w-sm flex-col bg-zinc-50 shadow-2xl dark:bg-zinc-950"
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-zinc-200 py-2 pr-2 pl-4 dark:border-zinc-800">
           <div className="min-w-0 flex-1">
-            <h2 className="text-base font-semibold">Sources</h2>
+            <h2 className="text-base font-semibold">查阅资料</h2>
             <p className="muted truncate text-xs">{sourceCounts(sources)}</p>
           </div>
           <button className="flex h-10 w-10 items-center justify-center rounded-full hover:bg-zinc-200/70 dark:hover:bg-zinc-800" onClick={onClose} aria-label="Close">
@@ -273,12 +272,15 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
   const found = searched.reduce((sum, step) => sum + (step.results?.length ?? 0), 0);
   const bookCount = steps.find((step) => step.tool === "plan")?.books?.length;
   const failed = steps.some((step) => step.state === "failed");
-  const places = [searched.some((s) => s.tool === "library") && "your library", searched.some((s) => s.tool === "web") && "the web"].filter(Boolean);
-  const label = running
-    ? `${running.title}…`
-    : places.length
-      ? `Searched ${places.join(" and ")} · ${found} ${found === 1 ? "source" : "sources"}${bookCount ? ` · ${bookCount} ${bookCount === 1 ? "book" : "books"} in depth` : ""}`
-      : (steps[steps.length - 1]?.title ?? "");
+  const describe = (step: Step) => {
+    const active = step.state === "running";
+    if (step.tool === "plan") return active ? "正在准备检索词" : "检索计划";
+    if (step.tool === "web") return active ? "正在搜索网页" : "网页检索";
+    if (/read/i.test(step.title)) return active ? "正在精读条目" : "精读条目";
+    return active ? "正在检索馆藏" : "检索馆藏";
+  };
+  const label = running ? describe(running) + "…" : "查阅步骤 · " + found + " 条检索结果" +
+    (bookCount ? " · 精读 " + bookCount + " 本资料" : "");
   return (
     <div className="mb-1.5">
       <button
@@ -289,7 +291,7 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
       >
         <Icon d={ICONS.search} className="h-4 w-4 shrink-0" />
         <span className={`truncate ${running ? "shimmer" : ""}`}>{label}</span>
-        {failed && !running && <span className="shrink-0 text-amber-600 dark:text-amber-400">· 1 failed</span>}
+        {failed && !running && <span className="shrink-0 text-amber-600 dark:text-amber-400">· 有步骤失败</span>}
         <Icon d={ICONS.chevron} className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
       </button>
       {open && (
@@ -298,15 +300,15 @@ function Steps({ steps, live }: { steps: Step[]; live: boolean }) {
             <li key={index} className="text-[13px] leading-relaxed">
               <div className="flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-200">
                 <Icon d={STEP_ICONS[step.tool]} className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                <span className={step.state === "running" ? "shimmer" : ""}>{step.title}</span>
-                {step.state === "stopped" && <span className="muted font-normal">· stopped</span>}
+                <span className={step.state === "running" ? "shimmer" : ""}>{describe(step)}</span>
+                {step.state === "stopped" && <span className="muted font-normal">· 已取消</span>}
                 {step.seconds !== undefined && step.seconds >= 0.1 && <span className="muted font-normal">· {step.seconds}s</span>}
               </div>
               {(
                 [
-                  ["Searches", step.queries, "bg-zinc-100 font-mono text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"],
-                  ["Keywords", step.keywords, "bg-brand-50 font-mono text-brand-900 dark:bg-brand-900/40 dark:text-brand-100"],
-                  ["Books", step.books, "bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-200"],
+                  ["检索词", step.queries, "bg-zinc-100 font-mono text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"],
+                  ["关键词", step.keywords, "bg-brand-50 font-mono text-brand-900 dark:bg-brand-900/40 dark:text-brand-100"],
+                  ["资料", step.books, "bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-200"],
                 ] as const
               ).map(
                 ([name, items, tone]) =>
@@ -407,7 +409,7 @@ function Listen({ text, mode }: { text: string; mode: string }) {
   };
   return (
     <>
-      <button className={ICON_BUTTON} onClick={toggle} title={state === "idle" ? "Read aloud" : "Stop reading"} aria-label={state === "idle" ? "Read aloud" : "Stop reading"}>
+      <button className={ICON_BUTTON} onClick={toggle} title={state === "idle" ? "朗读" : "停止朗读"} aria-label={state === "idle" ? "朗读" : "停止朗读"}>
         {state === "loading" ? (
           <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
         ) : (
@@ -437,6 +439,9 @@ function Answer({
     () => tidyMarkdown(message.content, { streaming: !!message.pending, hasSources: sources.length > 0 }),
     [message.content, message.pending, sources.length],
   );
+  const verdict = message.verification ?? message.steps?.find(step => step.verification)?.verification;
+  const parts = sections(content, verdict);
+  const excerpts = readings(verdict?.claims ?? [], message.evidence ?? []);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
@@ -481,6 +486,7 @@ function Answer({
           {message.reasoning && <Thinking message={message} />}
           {content && (
             <div className={`answer text-base leading-7 ${message.pending ? "streaming" : ""}`}>
+              {parts.heading && <h3 className="text-brand-700 dark:text-brand-400 text-sm font-semibold">{parts.heading}</h3>}
               <Markdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -506,8 +512,21 @@ function Answer({
                   },
                 }}
               >
-                {linkCitations(content, sources.map((s) => s.n))}
+                {linkCitations(parts.main, sources.map((s) => s.n))}
               </Markdown>
+              {parts.gap && <p className="text-sm text-amber-700 dark:text-amber-400">尚缺直接依据 · {parts.gap}</p>}
+              {excerpts.length > 0 && <details className="mt-4 rounded-xl border border-zinc-200 p-3 text-sm dark:border-zinc-700"
+                open={localStorage.getItem("narthex-readings") === "open"}>
+                <summary className="cursor-pointer font-medium">原文与字段释义 · {excerpts.length}</summary>
+                {excerpts.map((entry, i) => <div key={i} className="mt-3 border-l-2 border-brand-500 pl-3">
+                  <div className="muted break-words">[{entry.n}] 原文 · {entry.quote}</div>
+                  <div>{entry.translated ? "字段译文" : "字段释义"} · {entry.meaning}</div>
+                </div>)}
+              </details>}
+              {parts.extra && <section className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
+                <strong>模型补充 · 未经馆藏核实</strong>
+                <div className="mt-1 whitespace-pre-wrap">{parts.extra}</div>
+              </section>}
             </div>
           )}
           {message.pending && !(message.reasoning && !content) && !message.steps?.some((step) => step.state === "running") && (
@@ -517,22 +536,26 @@ function Answer({
                   <span key={delay} className="bg-brand-500 h-1.5 w-1.5 animate-bounce rounded-full" style={{ animationDelay: `${delay}ms` }} />
                 ))}
               </span>
-              <span className="shimmer">{message.status ?? "Thinking…"}</span>
+              <span className="shimmer">{message.status === "Checking the collection evidence…" ? "正在核对馆藏依据…" :
+                message.status === "Preparing a separate unverified supplement…" ? "正在整理未核实补充…" :
+                message.status === "Writing the answer…" ? "正在整理答案…" : "正在查阅…"}</span>
             </p>
           )}
           {!message.pending && !content && !message.error && (
-            <p className="muted py-1 text-sm">{message.reasoning ? "Stopped while still thinking; no answer was written." : "Stopped before any answer."}</p>
+            <p className="muted py-1 text-sm">{message.reasoning ? "已停止，未生成回答。" : "已停止，未生成回答。"}</p>
           )}
           {message.error && (
             <div className="mt-2">
-              <ErrorNote message={message.error} />
+              <ErrorNote message={message.error === "Cancelled before completion." ? "已取消本次问答" :
+                message.error.startsWith("Generation or verification failed") ? "生成或核实失败，未保存答案" :
+                message.error === "Library search failed." ? "馆藏检索失败" : message.error} />
             </div>
           )}
           {message.notice && <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{message.notice}</p>}
-          {!message.pending && message.sources && sources.length === 0 && (
+          {!message.pending && !message.error && !verdict && message.sources && sources.length === 0 && (
             <p className="muted mt-2 flex items-center gap-1.5 text-xs">
               <Icon d={ICONS.search} className="h-3.5 w-3.5" />
-              Nothing relevant was found, so this answer is not based on your books.
+              没有可展示的馆藏来源。
             </p>
           )}
           {content && !message.pending && <MediaGallery groups={sources} />}
@@ -549,7 +572,7 @@ function Answer({
                   </span>
                 ))}
               </span>
-              {sources.length} {sources.length === 1 ? "source" : "sources"}
+              {sources.length} 条资料
               <Icon d={ICONS.chevron} className="muted h-3.5 w-3.5" />
             </button>
           )}
@@ -559,16 +582,16 @@ function Answer({
                 <button
                   className={ICON_BUTTON}
                   onClick={copy}
-                  title={copied ? "Copied" : copyFailed ? "Copy failed" : "Copy answer"}
-                  aria-label={copyFailed ? "Copy failed" : "Copy answer"}
+                  title={copied ? "已复制" : copyFailed ? "复制失败" : "复制回答"}
+                  aria-label={copyFailed ? "复制失败" : "复制回答"}
                 >
                   <Icon d={copied ? ICONS.check : ICONS.copy} />
                 </button>
               )}
-              {copyFailed && <span className="text-xs text-red-600 dark:text-red-400">Copy failed</span>}
+              {copyFailed && <span className="text-xs text-red-600 dark:text-red-400">复制失败</span>}
               {content && ttsMode !== "off" && <Listen text={content} mode={ttsMode} />}
               {onRegenerate && (
-                <button className={ICON_BUTTON} onClick={onRegenerate} title="Answer again" aria-label="Answer again">
+                <button className={ICON_BUTTON} onClick={onRegenerate} title="重新回答" aria-label="重新回答">
                   <Icon d={ICONS.redo} />
                 </button>
               )}
@@ -578,10 +601,10 @@ function Answer({
         </div>
       </div>
       {sources.length > 0 && !onShowSources && (
-        <aside aria-label="Sources">
+        <aside aria-label="查阅资料">
           <div className="sticky top-4 max-h-[calc(100dvh-15rem)] overflow-y-auto pr-1">
             <h3 className="mb-2 flex items-baseline justify-between px-1 text-sm font-semibold">
-              Sources
+              查阅资料
               <span className="muted text-xs font-normal">{sourceCounts(sources)}</span>
             </h3>
             <ol className="space-y-2">
@@ -601,10 +624,10 @@ function Answer({
 function groupByAge(chats: Chat[]): [string, Chat[]][] {
   const midnight = new Date().setHours(0, 0, 0, 0) / 1000;
   const groups: [string, Chat[]][] = [
-    ["Today", []],
-    ["Yesterday", []],
-    ["Previous 7 days", []],
-    ["Older", []],
+    ["今天", []],
+    ["昨天", []],
+    ["近七天", []],
+    ["更早", []],
   ];
   for (const chat of chats) {
     const age = midnight - chat.updated;
@@ -638,7 +661,7 @@ function History({
   }, [chats, filter]);
 
   const rename = async (chat: Chat) => {
-    const title = window.prompt("Rename chat", chat.title)?.trim();
+    const title = window.prompt("重命名会话", chat.title)?.trim();
     if (!title || title === chat.title) return;
     setProblem(null);
     try {
@@ -649,7 +672,7 @@ function History({
     }
   };
   const remove = async (chat: Chat) => {
-    if (!window.confirm(`Delete “${chat.title}”? This cannot be undone.`)) return;
+    if (!window.confirm(`确定删除“${chat.title}”吗？删除后无法恢复。`)) return;
     setProblem(null);
     try {
       await api(`/api/ai/chats/${chat.id}`, { method: "DELETE" });
@@ -662,7 +685,7 @@ function History({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-3 pt-3 pb-1">
-        <span className="px-1 text-sm font-semibold">Chats</span>
+        <span className="px-1 text-sm font-semibold">会话</span>
         {header}
       </div>
       <div className="space-y-2 p-3">
@@ -672,7 +695,7 @@ function History({
           onClick={onNew}
         >
           <Icon d={ICONS.plus} />
-          New chat
+          新建会话
         </button>
         {chats.length > 6 && (
           <label className="flex items-center gap-2 rounded-xl bg-zinc-200/60 px-3 py-1.5 focus-within:ring-2 focus-within:ring-brand-500/40 dark:bg-zinc-800">
@@ -680,17 +703,17 @@ function History({
             <input
               type="search"
               className="min-w-0 flex-1 bg-transparent text-sm outline-none"
-              placeholder="Search chats"
-              aria-label="Search chats"
+              placeholder="搜索会话"
+              aria-label="搜索会话"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
           </label>
         )}
       </div>
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="Chat history">
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3" aria-label="会话记录">
         {chats.length === 0 && <p className="muted px-3 py-2 text-sm">Your chats will appear here.</p>}
-        {chats.length > 0 && shown.length === 0 && <p className="muted px-3 py-2 text-sm">No chats match.</p>}
+        {chats.length > 0 && shown.length === 0 && <p className="muted px-3 py-2 text-sm">没有匹配的会话。</p>}
         {groupByAge(shown).map(([label, items]) => (
           <div key={label} className="mb-4">
             <h3 className="muted px-3 pb-1 text-xs font-medium">{label}</h3>
@@ -711,10 +734,10 @@ function History({
                     {chat.title}
                   </Link>
                   <span className="absolute top-1/2 right-1 hidden -translate-y-1/2 group-focus-within:flex group-hover:flex [@media(hover:none)]:flex">
-                    <button className={`${ICON_BUTTON} !h-8 !w-8 sm:!h-7 sm:!w-7`} title="Rename" aria-label={`Rename ${chat.title}`} onClick={() => rename(chat)}>
+                    <button className={`${ICON_BUTTON} !h-8 !w-8 sm:!h-7 sm:!w-7`} title="重命名" aria-label={`Rename ${chat.title}`} onClick={() => rename(chat)}>
                       <Icon d={ICONS.edit} className="h-3.5 w-3.5" />
                     </button>
-                    <button className={`${ICON_BUTTON} !h-8 !w-8 hover:text-red-600 sm:!h-7 sm:!w-7 dark:hover:text-red-400`} title="Delete" aria-label={`Delete ${chat.title}`} onClick={() => remove(chat)}>
+                    <button className={`${ICON_BUTTON} !h-8 !w-8 hover:text-red-600 sm:!h-7 sm:!w-7 dark:hover:text-red-400`} title="删除" aria-label={`Delete ${chat.title}`} onClick={() => remove(chat)}>
                       <Icon d={ICONS.trash} className="h-3.5 w-3.5" />
                     </button>
                   </span>
@@ -724,10 +747,10 @@ function History({
           </div>
         ))}
       </nav>
-      {!localOnly && <Link to="/settings#ask-ai" className="muted flex items-center gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs transition hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-zinc-100">
+      <Link to="/settings#ask-ai" className="muted flex items-center gap-2 border-t border-zinc-200 px-4 py-2.5 text-xs transition hover:text-zinc-900 dark:border-zinc-800 dark:hover:text-zinc-100">
         <Icon d={ICONS.gear} className="h-3.5 w-3.5" />
-        Providers, web search and voice
-      </Link>}
+        {localOnly ? "离线问答设置" : "模型、搜索与语音"}
+      </Link>
     </div>
   );
 }
@@ -814,14 +837,14 @@ export default function Ask() {
   const scopeOptions = useMemo<Option[]>(() => {
     const all = books.data ?? [];
     return [
-      { value: "", label: "All books", hint: String(all.length) },
+      { value: "", label: "全部馆藏", hint: String(all.length) },
       ...categoryCounts(all).map((c) => ({
         value: `category:${c.value}`,
         label: categoryLabel(c.value),
         hint: String(c.count),
-        group: "Categories",
+        group: "分类",
       })),
-      ...bookOptions(all, true).map((o) => ({ ...o, value: `book:${o.value}`, hint: undefined, group: `Books · ${o.group}` })),
+      ...bookOptions(all, true).map((o) => ({ ...o, value: `book:${o.value}`, hint: undefined, group: `资料 · ${o.group}` })),
     ];
   }, [books.data]);
 
@@ -882,6 +905,8 @@ export default function Ask() {
             if (payload.id !== chatId) navigate(`/ask/${payload.id}`, { replace: true });
             chats.reload();
           } else if (event === "status") patchLast((m) => ({ ...m, status: payload }));
+          else if (event === "verification") patchLast(m => ({ ...m, verification: payload }));
+          else if (event === "evidence") patchLast(m => ({ ...m, evidence: payload }));
           else if (event === "sources") patchLast((m) => ({ ...m, ...payload }));
           else if (event === "delta") patchLast((m) => ({ ...m, content: m.content + payload }));
           else if (event === "step")
@@ -901,7 +926,11 @@ export default function Ask() {
         }
       }
     } catch (reason) {
-      if (!controller.signal.aborted) patchLast((m) => ({ ...m, error: String((reason as Error).message) }));
+      if (controller.signal.aborted) patchLast(m => ({
+        ...m, error: "已取消本次问答", content: "", verification: undefined,
+        steps: m.steps?.map(step => step.state === "running" ? { ...step, state: "stopped" } : step),
+      }));
+      else patchLast((m) => ({ ...m, error: String((reason as Error).message) }));
     } finally {
       patchLast((m) => ({ ...m, pending: false, status: undefined }));
       if (mine === run.current) {
@@ -965,9 +994,10 @@ export default function Ask() {
     <form onSubmit={submit} className="w-full">
       {localOnly && !waiting && !ready && (
         <div role="status" className="mb-3 rounded-2xl border border-amber-300 p-4 text-sm">
-          <p>{localProblem ?? "Local model unavailable."}</p>
-          <button type="button" className="btn mt-2" onClick={() => checkModels(true)}>Check again</button>
-          <Link to="/search" className="ml-4 underline">Search the library</Link>
+          <p>{"本机模型暂不可用，仍可查阅资料。"}</p>
+          {localProblem && <details className="muted text-xs"><summary>连接详情</summary>{localProblem}</details>}
+          <button type="button" className="btn mt-2" onClick={() => checkModels(true)}>重新检查</button>
+          <Link to="/search" className="ml-4 underline">检索原文</Link>
         </div>
       )}
       {!web && (
@@ -983,18 +1013,18 @@ export default function Ask() {
           autoFocus={!touch}
           enterKeyHint={touch ? "enter" : "send"}
           className="block max-h-40 min-h-12 w-full resize-none bg-transparent px-5 pt-3.5 pb-1 sm:max-h-48 sm:min-h-13 sm:pt-4 text-base outline-none [field-sizing:content] placeholder:text-zinc-400"
-          placeholder={ready || waiting ? "Ask your library anything" : localOnly ? "Local model unavailable" : "Add a provider in Settings to start asking"}
-          aria-label="Question"
+          placeholder={ready || waiting ? "输入问题，按 Enter 发送" : localOnly ? "本机模型不可用" : "Add a provider in Settings to start asking"}
+          aria-label="问题"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
           disabled={!ready && !waiting}
         />
         <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
-          <Combobox value={scope} options={scopeOptions} placeholder="All books" searchPlaceholder="Search categories and books…" up className={`${PILL} max-w-[7.25rem] sm:max-w-44`} onChange={setScope}>
+          <Combobox value={scope} options={scopeOptions} placeholder="全部馆藏" searchPlaceholder="搜索分类和资料…" up className={`${PILL} max-w-[7.25rem] sm:max-w-44`} onChange={setScope}>
             <Icon d={ICONS.book} className="h-4 w-4 shrink-0" />
           </Combobox>
-          {localOnly ? <span className="muted text-xs">Offline</span> : <span className="relative">
+          {localOnly ? <span className="muted text-xs">离线</span> : <span className="relative">
             <button
               type="button"
               role="switch"
@@ -1007,7 +1037,7 @@ export default function Ask() {
                   ? "Internet search is not set up yet"
                   : web
                     ? "On: the internet is searched for every question"
-                    : "Off: answer from your library only"
+                    : "Off: answer 条馆藏 only"
               }
               className={`${PILL} ${web && webReady ? "bg-sky-100 text-sky-800 hover:bg-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:hover:bg-sky-900" : ""}`}
             >
@@ -1028,7 +1058,7 @@ export default function Ask() {
             <Combobox
               value={current}
               options={pickerOptions}
-              placeholder="Choose a model"
+              placeholder="选择模型"
               searchPlaceholder={`Search ${pickerOptions.length} models…`}
               up
               align="right"
@@ -1041,8 +1071,8 @@ export default function Ask() {
               type="button"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white transition hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
               onClick={() => abort.current?.abort()}
-              title="Stop"
-              aria-label="Stop"
+              title="取消"
+              aria-label="取消"
             >
               <span className="h-3 w-3 rounded-sm bg-current" />
             </button>
@@ -1050,8 +1080,8 @@ export default function Ask() {
             <button
               className="bg-brand-700 hover:bg-brand-600 dark:bg-brand-600 dark:hover:bg-brand-500 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white transition-colors disabled:bg-zinc-200 disabled:text-zinc-400 dark:disabled:bg-zinc-800 dark:disabled:text-zinc-600"
               disabled={!text.trim() || !ready}
-              title="Send"
-              aria-label="Send"
+              title="发送"
+              aria-label="发送"
             >
               <Icon d={ICONS.send} className="h-4.5 w-4.5" />
             </button>
@@ -1080,15 +1110,15 @@ export default function Ask() {
       {panel && (
         <aside className="hidden w-64 shrink-0 border-r border-zinc-200 bg-zinc-100/70 lg:block dark:border-zinc-800 dark:bg-zinc-900/50">
           {history(
-            <button className={ICON_BUTTON} onClick={togglePanel} title="Hide chats" aria-label="Hide chats">
+            <button className={ICON_BUTTON} onClick={togglePanel} title="收起会话" aria-label="收起会话">
               <Icon d={ICONS.panel} />
             </button>,
           )}
         </aside>
       )}
       {drawer && (
-        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-label="Chat history">
-          <button className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" aria-label="Close history" onClick={() => setDrawer(false)} />
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-label="会话记录">
+          <button className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" aria-label="关闭会话记录" onClick={() => setDrawer(false)} />
           <div className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-zinc-50 shadow-xl dark:bg-zinc-900">{history()}</div>
         </div>
       )}
@@ -1097,16 +1127,16 @@ export default function Ask() {
 
       <section className="relative flex min-w-0 flex-1 flex-col">
         <header className="relative flex h-12 shrink-0 items-center gap-1 px-2">
-          <button className={`${ICON_BUTTON} lg:hidden`} onClick={() => setDrawer(true)} title="Chats" aria-label="Show chats">
+          <button className={`${ICON_BUTTON} lg:hidden`} onClick={() => setDrawer(true)} title="会话" aria-label="展开会话">
             <Icon d={ICONS.menu} />
           </button>
           {!panel && (
-            <button className={`${ICON_BUTTON} hidden lg:flex`} onClick={togglePanel} title="Show chats" aria-label="Show chats">
+            <button className={`${ICON_BUTTON} hidden lg:flex`} onClick={togglePanel} title="展开会话" aria-label="展开会话">
               <Icon d={ICONS.panel} />
             </button>
           )}
           {(!panel || !blank) && (
-            <button className={`${ICON_BUTTON} ${panel ? "lg:hidden" : ""}`} onClick={newChat} title="New chat" aria-label="New chat">
+            <button className={`${ICON_BUTTON} ${panel ? "lg:hidden" : ""}`} onClick={newChat} title="新建会话" aria-label="新建会话">
               <Icon d={ICONS.plus} />
             </button>
           )}
@@ -1122,19 +1152,17 @@ export default function Ask() {
                   alt=""
                   className="mx-auto mb-5 h-16 w-16 kb:hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:ring-0 [@media(max-height:520px)]:hidden"
                 />
-                <h2 className="text-[2.1rem] leading-tight font-semibold tracking-tight kb:text-2xl sm:text-5xl">Ask your library</h2>
+                <h2 className="text-[2.1rem] leading-tight font-semibold tracking-tight kb:text-2xl sm:text-5xl">馆藏问答</h2>
                 <p className="muted mx-auto mt-3 max-w-md text-[15px] kb:hidden">
-                  Answers written from the articles in your books, with every source one click away.
+                  从本机资料中查找依据，点击引用核对原文。
                 </p>
               </div>
               <ErrorNote message={status.error ?? books.error ?? chats.error ?? modelsError} />
               {setup}
               {ready && books.data?.length === 0 && (
                 <p className="w-full rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3 text-sm dark:border-amber-900 dark:bg-amber-950/40">
-                  Your library has no books yet, so answers can only come from the model{webReady ? " or the web" : ""}.{" "}
-                  <Link className="text-brand-700 dark:text-brand-400 font-medium underline underline-offset-2" to="/catalog">
-                    Download books from the Catalog
-                  </Link>
+                  馆藏为空，请先导入本地资料。
+                  <Link className="underline" to="/library">查看馆藏</Link>
                 </p>
               )}
               {composer}
@@ -1188,7 +1216,7 @@ export default function Ask() {
                 <div className="space-y-2">
                   {setup}
                   {composer}
-                  <p className="muted hidden text-center text-xs sm:block">Answers come from a language model and can be wrong. Open the sources to check.</p>
+                  <p className="muted hidden text-center text-xs sm:block">回答可能有误，请打开引用核对原文。</p>
                 </div>
               </div>
             </div>
