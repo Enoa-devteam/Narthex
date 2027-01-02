@@ -344,7 +344,7 @@ def load_cases(bank, suite, data):
             {"sample": "sample"},
             {"sample": read_book(data / "sample.zim")["uuid"]},
         )
-    if suite == "acceptance48":
+    if suite in ("acceptance48", "acceptance49"):
         from benchmarks.bank import protocol_for, verify_hash
 
         protocol = protocol_for(suite)
@@ -362,7 +362,7 @@ def load_cases(bank, suite, data):
         raise ValueError("Use a directory with exactly the two frozen suite archives")
     for k in ("zh", "en"):
         spec = specs[k]
-        if suite == "acceptance48":
+        if suite in ("acceptance48", "acceptance49"):
             verify_hash(data / spec["file"], spec)
         book = read_book(data / spec["file"])
         if book["uuid"] != spec["uuid"] or book["date"] != spec["date"]:
@@ -375,7 +375,15 @@ async def evaluate(args):
     if smoke and args.mode != "fixed":
         raise ValueError("Smoke tests use a mock only")
     if (
-        args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47", "acceptance48")
+        args.suite
+        in (
+            "acceptance",
+            "acceptance45",
+            "acceptance46",
+            "acceptance47",
+            "acceptance48",
+            "acceptance49",
+        )
         and args.mode != "real"
     ):
         raise ValueError("Independent cases have no frozen planner output")
@@ -383,7 +391,14 @@ async def evaluate(args):
     if not data or not data.is_dir():
         raise ValueError("Supply --data with the two suite archives")
     cases, books, protocol = load_cases(args.bank, args.suite, data)
-    if args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47", "acceptance48"):
+    if args.suite in (
+        "acceptance",
+        "acceptance45",
+        "acceptance46",
+        "acceptance47",
+        "acceptance48",
+        "acceptance49",
+    ):
         from benchmarks.bank import ROOT, make_conflicts, replay_conflicts
 
         if args.bank.resolve() != ROOT:
@@ -430,7 +445,14 @@ async def evaluate(args):
         args.gpu,
         args.passages,
     )
-    if args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47", "acceptance48"):
+    if args.suite in (
+        "acceptance",
+        "acceptance45",
+        "acceptance46",
+        "acceptance47",
+        "acceptance48",
+        "acceptance49",
+    ):
         with TemporaryDirectory() as tmp:
             cfg.data_dir = Path(tmp)
             make_conflicts(cfg.data_dir, protocol["synthetic_cases"])
@@ -464,6 +486,7 @@ def main():
             "acceptance46",
             "acceptance47",
             "acceptance48",
+            "acceptance49",
         ],
         default="smoke",
     )

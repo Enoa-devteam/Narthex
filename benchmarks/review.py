@@ -65,10 +65,28 @@ def trial_flags(case, row, archives):
     return flags
 
 
+def vector_flags(case, row, protocol):
+    if "encoder" not in protocol or case["category"] == "conflict":
+        return set()
+    data = row.get("trace", {}).get("vectors", {})
+    expected = {protocol["archives"][s]["book"] for s in case["scope"]}
+    active = {b["book"] for b in data.get("books", []) if b.get("state") == "ok" and b.get("hits")}
+    if data.get("encoder") != protocol["encoder"]["onnx_sha256"] or active != expected:
+        return {"vector_scope_or_fallback"}
+    return set()
+
+
 def aggregate(report):
     conditions = report["conditions"]
     suite = conditions["suite"]
-    if suite not in ("acceptance", "acceptance45", "acceptance46", "acceptance47", "acceptance48"):
+    if suite not in (
+        "acceptance",
+        "acceptance45",
+        "acceptance46",
+        "acceptance47",
+        "acceptance48",
+        "acceptance49",
+    ):
         raise ValueError("Require a matching real acceptance replay with --passages")
     cases = load(suite)
     protocol = dict(protocol_for(suite), synthetic_cases=replay_conflicts(suite, cases))
@@ -100,7 +118,10 @@ def aggregate(report):
             raise ValueError("Expected one initial and two warm requests")
         if any(r["category"] != case["category"] or r["mode"] != "real" for r in rows):
             raise ValueError("Wrong category or mode")
-        flags = [trial_flags(case, row, protocol["archives"]) for row in rows]
+        flags = [
+            trial_flags(case, row, protocol["archives"]) | vector_flags(case, row, protocol)
+            for row in rows
+        ]
         if not any(flags):
             counts[case["category"]] += 1
         details[case["id"]] = {
