@@ -11,9 +11,36 @@ MAX_RESERVED = 8
 PER_ARCHIVE = 2
 
 
+def literal_subjects(question):
+    """Use the user's intact field argument before any planner vocabulary."""
+    names = []
+    pair = re.search(
+        r"(?:条目|條目)\s*([^，。？！]{1,64}?)\s*(?:和|与|與)\s*([^，。？！]{1,64}?)\s*(?:中|的)",
+        question,
+    )
+    if pair:
+        names.extend(pair.groups())
+    match = re.search(
+        r"\b(?:formula|melting point|boiling point|atomic number|symbol)"
+        r"(?: is listed)? (?:for|of) (?:anhydrous )?([\w][\w,\-–'’() ]{0,63})(?=[?.!]|$)",
+        question,
+        re.I,
+    )
+    if match:
+        names.append(match[1].strip())
+    if re.search(r"[\u3400-\u9fff]", question):
+        names.extend(
+            re.findall(
+                r"(?<![\w-])([A-Za-z0-9][\w,\-–'’() ]{1,63}?)\s*的(?:分子式|化学式|熔点)", question
+            )
+        )
+    return list(dict.fromkeys(names))[:3]
+
+
 def probes(question, searches):
     """Quoted names, short subjects, standalone aliases, then repeated planner terms."""
     names = re.findall(r'[“「《"]([^”」》"\n]{1,64})[”」》"]', question)
+    names += literal_subjects(question)
     names += re.findall(r"^(?:请问|請問)?([\u3400-\u9fff]{1,8})的", question)
     # An embedded foreign title may appear only once in the planner's phrases.
     if re.search(r"[\u3400-\u9fff]", question):

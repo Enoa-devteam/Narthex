@@ -4,7 +4,9 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from .entities import REQUEST
+from .clues import REQUEST_DESCRIPTION, cues
+from .entities import REQUEST, STOP
+from .titles import literal_subjects
 
 HAN = re.compile(r"[\u3400-\u9fff]")
 PAIR = re.compile(
@@ -31,6 +33,31 @@ def identity(item):
 
 def base_title(text):
     return re.split(r"\s*[(（]", text.casefold(), maxsplit=1)[0].strip()
+
+
+def retry_terms(question, candidates):
+    """Keep intact subject names or combine distinguishing descriptive cues."""
+    if REQUEST_DESCRIPTION.search(question):
+        words = sorted(
+            cues(question) - STOP - {"inorganic", "organic", "treated", "molecule", "america"},
+            key=lambda w: (-len(w), w),
+        )
+        if len(words) < 3:
+            return []
+        # A single planner query rarely contains every clue. Try a bounded
+        # intersection, then shorter groups in case one term is absent.
+        return list(
+            dict.fromkeys(
+                " ".join(group)
+                for group in (words[:6], words[:3], words[-3:], words[::2][:4])
+                if len(group) >= 2
+            )
+        )
+    names = literal_subjects(question)
+    if alias := REQUEST.search(question):
+        names.insert(0, next(s.strip() for s in alias.groups() if s))
+    present = {c["title"].casefold() for c in candidates.values()}
+    return [s for s in names if s.casefold() not in present]
 
 
 @dataclass
@@ -61,9 +88,34 @@ class Coverage:
         self.subjects = {s.casefold() for s in direct + names}
         if self.requested:
             self.subjects.update(t.casefold() for t in terms if t.casefold() in original)
-        if not self.requested and not FILAMENT.search(self.question):
-            return
         deadline = time.monotonic() + 2
+        if not self.requested and not FILAMENT.search(self.question):
+            tried = {q.casefold() for q, _ in searches}
+            words = [
+                q for q in retry_terms(self.question, candidates) if q.casefold() not in tried
+            ][:4]
+            books = scope[:2]
+            if words and books and not cancel.is_set():
+                before = len(candidates)
+                search(
+                    ctx,
+                    books,
+                    [(w, 2.0) for w in words],
+                    4,
+                    candidates,
+                    cancel=cancel,
+                    deadline=deadline,
+                    trace=trace,
+                )
+                self.attempts.append(
+                    dict(
+                        language="",
+                        books=[b["id"] for b in books],
+                        queries=words,
+                        added=len(candidates) - before,
+                    )
+                )
+            return
         for lang in self.requested or ("",):
             if any(
                 (not lang or language(c["row"]) == lang) and c["title"].casefold() in self.subjects
