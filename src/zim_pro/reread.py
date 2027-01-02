@@ -2,8 +2,8 @@
 
 import logging
 
-from .clues import REQUEST_DESCRIPTION
-from .entities import REQUEST, identity_evidence
+from .clues import REQUEST_DESCRIPTION, cues
+from .entities import REQUEST, STOP, identity_evidence
 from .fields import enrich
 from .intent import requested_fields
 from .measurements import condition_matches
@@ -59,7 +59,42 @@ def inspect_page(item, question, wanted, budget):
     return priority
 
 
-def prioritize(ordered, policy, trace, budget):
+GENERIC = set(
+    "located situated place city district mountain valley region lake river park province "
+    "between separating connecting range north south east west county village island "
+    "national state border glacial small country glacier ocean upper lower part".split()
+)
+
+
+def reserve(item, terms, wanted, budget):
+    # This is a passage-selection hint only. The verifier receives unmodified records.
+    records = [
+        r
+        for r in item.get("records", [])
+        if r["subject"] == item["title"] and not r.get("ambiguous_subject")
+    ]
+    cells = list(
+        dict.fromkeys(
+            r["quote"]
+            for r in records
+            if r["property"] in wanted and r.get("locator", {}).get("kind") == "cell"
+        )
+    )
+    if not cells:
+        return
+    best = None
+    for fact in records:
+        if fact.get("qualifier") != "lead" or fact["property"] != "name":
+            continue
+        lead = fact["quote"]
+        overlap = terms & cues(lead)
+        prefix = "\n".join([lead, *cells])
+        if len(overlap) >= 2 and len(prefix) <= budget and (not best or len(overlap) > best[0]):
+            best = (len(overlap), prefix)
+    return best
+
+
+def prioritize(ordered, policy, trace, budget, queries=()):
     q = policy.question
     if (
         policy.requested
@@ -79,4 +114,33 @@ def prioritize(ordered, policy, trace, budget):
             trace.mark(
                 item["_candidate"], reread=("unmatched", "identity", "identity_and_fields")[score]
             )
-    return sorted(ordered, key=lambda item: -item["_proof"])
+    ranked = sorted(ordered, key=lambda item: -item["_proof"])
+    if not wanted or not REQUEST_DESCRIPTION.search(q):
+        return ranked
+    terms = {
+        t
+        for t in cues(q + " " + " ".join(queries[:5])) - STOP - GENERIC
+        if len(t) >= 4 and not t.isnumeric()
+    }
+    if len(terms) < 2:
+        return ranked
+    candidates = []
+    for index, item in enumerate(ranked):
+        if item["_proof"]:
+            continue
+        if match := reserve(item, terms, wanted, budget):
+            candidates.append((match[0], index, match[1]))
+    if candidates:
+        _, index, prefix = max(candidates, key=lambda c: c[0])
+        for count, i, _ in candidates:
+            if trace:
+                trace.mark(
+                    ranked[i]["_candidate"],
+                    deferred="reserved" if i == index else "reserve_limit",
+                    clue_count=count,
+                )
+        item = ranked.pop(index)
+        item["_reserved"] = True
+        item["excerpt"] = (prefix + "\n\n" + item["excerpt"])[:budget]
+        ranked.insert(sum(bool(it["_proof"]) for it in ranked), item)
+    return ranked
