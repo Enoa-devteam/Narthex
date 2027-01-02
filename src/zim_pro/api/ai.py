@@ -803,6 +803,7 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                                 candidates,
                                 trace,
                                 cancel_event,
+                                policy=ctx.config.vector_policy,
                             )
                         ):
                             if ping:
