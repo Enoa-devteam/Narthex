@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 from .clues import REQUEST_DESCRIPTION
 from .entities import REQUEST, identity_evidence
@@ -54,9 +55,18 @@ async def reorder(provider, model, question, items, trace):
     ]
     try:
         raw = await asyncio.wait_for(complete(provider, model, messages), 15)
-        obj = json.loads((split_reasoning(raw)[1] or raw)[:2048])
-    except (AIError, TimeoutError, ValueError, RecursionError):
+    except (AIError, TimeoutError):
         detail["result"] = "unavailable"
+        return
+    detail["result"] = "malformed"
+    if not raw or len(raw) > 2048:
+        return
+    payload = (split_reasoning(raw)[1] or raw).strip()
+    if fence := re.fullmatch(r"```(?:json)?\s*(\{.*\})\s*```", payload, re.S | re.I):
+        payload = fence[1]
+    try:
+        obj = json.loads(payload)
+    except (ValueError, RecursionError):
         return
     detail["result"] = "unverified"
     if not isinstance(obj, dict) or set(obj) != {"id", "quote"}:

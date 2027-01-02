@@ -60,3 +60,30 @@ async def test_ambiguous_cloud_and_cancellation(monkeypatch):
     assert t.data["rerank"]["result"] == "ambiguous"
     with pytest.raises(asyncio.CancelledError):
         await semantic.reorder(SimpleNamespace(local={}), "x", q, rows[:1], t)
+
+
+async def test_fenced_payload_must_still_be_one_object(monkeypatch):
+    t = SimpleNamespace(data={}, by_key={})
+    rows = [item("Beta", quote)]
+    payload = "```json\n" + semantic.json.dumps({"id": 1, "quote": quote}) + "\n```"
+    for raw, expected in (
+        (payload, "verified"),
+        (payload + " Extra", "malformed"),
+        (payload * 2, "malformed"),
+        (payload + " " * 2100, "malformed"),
+    ):
+
+        async def reply(*args, text=raw):
+            return text
+
+        monkeypatch.setattr(semantic, "complete", reply)
+        await semantic.reorder(SimpleNamespace(local={}), "x", q, rows, t)
+        assert t.data["rerank"]["result"] == expected
+
+
+def test_geographic_constraints():
+    from zim_pro.clues import consistent
+
+    assert consistent("记得是北部的寒冷沙漠和草原", "Northern cold desert and grassland", set())
+    assert not consistent("记得是北部的寒冷沙漠和草原", "Northern cold desert", set())
+    assert not consistent("最南端的高原和草原", "northernmost plateau and grassland", set())

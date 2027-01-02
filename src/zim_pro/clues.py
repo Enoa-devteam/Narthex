@@ -132,6 +132,29 @@ park 公园 公園
 glacier 冰川
 peninsula 半岛 半島
 reservoir 水库 水庫
+coast 海岸
+strait 海峡 海峽
+bay gulf inlet embayment 海湾 海灣
+basin 盆地
+desert 沙漠
+plain 平原
+valley 山谷
+plateau 高原
+grassland 草原
+tropical 热带 熱帶
+polar 极地 極地
+cold 寒冷
+arid 干旱 乾旱
+continent 大陆 大陸
+archipelago 群岛 群島
+marine 海洋
+marginal 边缘 邊緣
+populated 人口
+southernmost 最南端
+northernmost 最北端
+easternmost 最东端 最東端
+westernmost 最西端
+between 之间 之間
 """.strip().splitlines()
 WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
 # Expand phrases before individual Han matches. A compound observation can
@@ -163,6 +186,8 @@ substance listed article include class group belongs consists containing contain
 )
 OPPOSITES = (
     ("solid", "liquid", "gas"),
+    ("southernmost", "northernmost"),
+    ("easternmost", "westernmost"),
     ("soluble", "insoluble"),
     ("organic", "inorganic"),
     ("white", "black"),
