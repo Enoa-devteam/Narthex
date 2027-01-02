@@ -6,6 +6,7 @@ from collections import Counter
 
 from .entities import profile_records
 from .library.reader import clean_tree
+from .measurements import TEMPERATURES, readings
 from .records import entries
 from .variants import label_variants
 
@@ -120,6 +121,8 @@ def parse_cell(label, raw, subject, where, when):
         return
     if key == "formula":
         value = formula_value(raw)
+        if where.get("kind") == "cell" and raw.strip() in ELEMENTS:
+            value = raw.strip()
         if not value:
             return
         return dict(
@@ -164,6 +167,16 @@ def parse_cell(label, raw, subject, where, when):
         quote=f"{label} | {snippet}",
         locator=where,
     )
+
+
+def cell_facts(field, raw, name, where, when):
+    for key in TEMPERATURES:
+        if re.fullmatch(rf"(?:{LABELS[key]})(?:\s*[(（].*)?", field, re.I):
+            return readings(field, raw, key, name, where, when)
+    record = parse_cell(field, raw, name, where, when)
+    if not record or record["property"] in TEMPERATURES:
+        return []
+    return [record]
 
 
 def table_records(table, number, section, subject):
@@ -226,8 +239,7 @@ def table_records(table, number, section, subject):
             if len(parts) != len(values):
                 continue
             for field, raw in zip(parts, values, strict=True):
-                record = parse_cell(field, raw, name, where, time[0] if time else "")
-                if record:
+                for record in cell_facts(field, raw, name, where, time[0] if time else ""):
                     record["original"] = value
                     if subjects_by_column and subjects_by_column.get(col) != subject:
                         record["ambiguous_subject"] = True
@@ -304,7 +316,10 @@ def extract(article, *, profiles=False):
                     if match and re.match(r"\s*[≡≣=∼~\-–−+#/·⁻⁺]", content[match.end() :]):
                         match = None
                     if match and not re.search(
-                        r"[。；;]|不是|不为|\bnot\b", content[: match.start()]
+                        r"[。；;]|不是|不为|转化|生成|反应|產生|产生|\b(?:not|reacts?|converted|"
+                        r"produces?|forms?|yields?|gives?|derivatives?|products?)\b",
+                        content[: match.start()],
+                        re.I,
                     ):
                         loc = dict(
                             kind="paragraph",
