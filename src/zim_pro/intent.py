@@ -3,6 +3,7 @@
 import re
 from dataclasses import asdict, dataclass
 
+from .alignment import lookup
 from .library.reader import resolve_redirects
 
 # Curated lookup seeds, not facts. Never infer an entity from a bare Latin symbol.
@@ -227,11 +228,15 @@ class Intent:
         local = [r["title"] for r in redirects]
         groups = [*user, *matches(" ".join(local))]
         aliases = [s for _, names in (groups or suggested) for s in names]
-        plan.aliases = list(dict.fromkeys([*local, *seeds, *aliases]))[:10]
+        db = getattr(getattr(ctx, "config", None), "alias_db", None)
+        aligned = lookup(db, self.original, focus)
+        linked = [m["title"] for m in aligned]
+        plan.aliases = list(dict.fromkeys([*local, *linked, *seeds, *aliases]))[:10]
         if trace:
             trace.data["intent"] = dict(
                 **asdict(self),
                 redirects=redirects,
+                aligned=aligned,
                 entities=[name for name, _ in groups],
                 unverified_suggestions=[name for name, _ in suggested],
                 aliases=plan.aliases,
