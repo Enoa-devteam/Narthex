@@ -57,3 +57,19 @@ def test_context():
     assert condition_matches("Elevation of Range on Northern ridge at East Peak above NN?", fact)
     assert not condition_matches("Elevation of Range at East Peak above HN?", fact)
     assert not condition_matches("Range elevation range?", fact)
+
+
+def test_compared_titles_do_not_select_summits():
+    fact = measure("320 m (1,050 ft) DE-NHN")[0]
+    assert condition_matches("请核对中英文条目 山峰 和 Range 中的海拔", fact)
+    assert condition_matches("描述中靠近威尼斯峰群，查出 Range 的海拔", fact)
+    assert not condition_matches("Range 的东峰海拔", fact)
+    assert not condition_matches("Range elevation DE-NHN?", measure("20 m")[0])
+    assert fact["qualifier"] == "DE-NHN"
+    assert not measurements("Area", "20 km² DE-NHN", "Range", {})
+
+
+def test_chinese_area_rank():
+    raw = "20 km 2 （7.7 sq mi）（第1）"
+    assert measurements("面积", raw, "Region", {})[0]["value"] == "20"
+    assert not measurements("面积", raw.replace("第1", "2024"), "Region", {})

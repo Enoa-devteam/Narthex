@@ -41,9 +41,9 @@ READING = re.compile(
     rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})"
     r"(?:\s+(?P<inches>\d{1,2})\s+in)?\s*[)）])"
     rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"
-    r"(?:\s+(?P<datum>(?:NAVD|NGVD) \d{2}))?"
+    r"(?:\s+(?P<datum>DE-NHN|(?:NAVD|NGVD) \d{2}))?"
     r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\)"
-    r"|\s+(?:Ranked [1-9]\d{0,3}(?:st|nd|rd|th)|第[1-9]\d{0,3}))?"
+    r"|\s*（第[1-9]\d{0,3}）|\s+(?:Ranked [1-9]\d{0,3}(?:st|nd|rd|th)|第[1-9]\d{0,3}))?"
 )
 FACTORS = {
     "m": 1,
