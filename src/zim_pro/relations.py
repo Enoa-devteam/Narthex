@@ -32,8 +32,12 @@ RANK = re.compile(
     rf"\b(?:({ORDINAL})[- ]+)?(largest|smallest|highest|deepest|longest|most|least)\b", re.I
 )
 PLACE = r"[A-Z][\w’'-]*(?: (?:of |the )?[A-Z][\w’'-]*){0,5}"
-DIRECTION = re.compile(rf"\b(?i:(north|south|east|west)(?:ern)? of (?:the )?)({PLACE})")
-PAIR = re.compile(rf"\b(?i:between (?:the )?)({PLACE}) (?i:and (?:the )?)({PLACE})")
+DIRECTION = re.compile(
+    rf"\b(?i:(north(?:east|west)?|south(?:east|west)?|east|west)(?:ern)? of (?:the )?)({PLACE})"
+)
+PAIR = re.compile(
+    rf"\b(?i:between (?:the )?(?:U\.S\. states of )?)({PLACE}) (?i:and (?:the )?)({PLACE})"
+)
 ZH = re.compile(
     r"([A-Za-z][A-Za-z-]*(?: [A-Z][\w-]*){0,4})\s*(?:以|的)?([东西東西南北])(?:方|侧|側|面)?"
 )

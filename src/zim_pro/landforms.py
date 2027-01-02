@@ -60,6 +60,43 @@ def tokens(text):
     return names
 
 
+def grouped_predicates(question, quote):
+    """Bind two coordinated predicates to the same range in the lead."""
+    verbs = r"(?:separating|connecting)"
+    parts = re.split(rf"(?:,\s*| and )(?={verbs} )", question, flags=re.I)
+    if len(parts) != 2 or not all(re.search(rf"\b{verbs}\b", part, re.I) for part in parts):
+        return None
+    if not re.search(rf"\bon the range {verbs} ", parts[0], re.I):
+        return None
+    request = re.split(r"[.!?;]", question, maxsplit=1)[0]
+    definition = re.sub(r"\s*\([^()]{1,90}\)", "", quote)
+    sentences = re.split(r"[.!?;]\s*", definition, maxsplit=2)
+    if len(sentences) < 2 or not re.match(r"It lies on the range ", sentences[1]):
+        return False
+
+    def groups(text):
+        start = re.search(rf"\bon the range (?={verbs} )", text, re.I)
+        if not start:
+            return []
+        return sorted(
+            " ".join(part.casefold().split())
+            for part in re.split(rf"(?:,\s*| and )(?={verbs} )", text[start.end() :], flags=re.I)
+        )
+
+    expected = groups(request)
+    return len(expected) == 2 and expected == groups(sentences[1])
+
+
+def alternate(question, quote):
+    """Accept a second name only when it shares the head's defining verb."""
+    match = re.search(r"\balso named ([A-Z][\w'-]*(?: [A-Z][\w'-]*){0,4})\b", question)
+    if not match:
+        return None
+    return bool(
+        re.match(r"(?:The )?[\w’' -]{1,70} or " + re.escape(match[1]) + r" (?:is|are)\b", quote)
+    )
+
+
 def landform(question, quote):
     clue = re.split("[。！？]", question)[0].replace("之間", "之间").replace("連接", "连接")
     kind = next((k for k in KINDS if clue.endswith(k)), None)

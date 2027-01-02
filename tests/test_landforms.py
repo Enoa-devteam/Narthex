@@ -42,3 +42,24 @@ def test_no_unknown_place():
         "A is a pass between Alpha and Beta in Canada.",
         STOP,
     )
+
+
+def test_two_predicates_in_either_order():
+    from zim_pro.landforms import grouped_predicates
+
+    question = "On the range separating Alpha from Beta and connecting Delta with Echo."
+    lead = "Summit is a mountain. "
+    lead += "It lies on the range connecting Delta with Echo, separating Alpha from Beta."
+    assert grouped_predicates(question, lead)
+    assert not grouped_predicates(question, lead.replace("Alpha", "Echo"))
+    assert not grouped_predicates(question, lead.replace("It lies", "Another peak lies"))
+
+
+def test_alternate_name_and_direction():
+    q = "I recall a mountain also named Red Peak between Alpha and Beta "
+    q += "southeast of Dover. Give elevation."
+    lead = "Example or Red Peak is a mountain "
+    lead += "between the U.S. states of Alpha and Beta southeast of Dover."
+    assert consistent(q, lead, STOP)
+    assert not consistent(q, lead.replace("southeast", "southwest"), STOP)
+    assert not consistent(q, lead.replace("or", "near"), STOP)
