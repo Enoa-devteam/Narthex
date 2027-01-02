@@ -43,3 +43,21 @@ def test_scope_requires_sent_header():
     p, _ = grouped()
     p["body"] = p["body"].replace("Central district | ", "")
     assert not adjudicate("Area of Example in the Central district?", [p], "searched")["claims"]
+
+
+def test_nested_partition_remains_distinct_from_parent():
+    from zim_pro.geography import measurements
+    from zim_pro.measurements import condition_matches
+    from zim_pro.table_scope import qualify
+
+    facts = measurements("Area", "20 km² North: 8 km², South: 12 km²", "Example", dict(table=1))
+    for f in facts:
+        f["_heading"] = ("Central district", 3)
+    qualify(facts)
+    for suffix, expect in (("", "20"), (" in North", "8"), (" in South", "12")):
+        q = "Area of Example in the Central district" + suffix + "?"
+        assert [r["value"] for r in facts if condition_matches(q, r)] == [expect]
+    assert facts[1]["qualifier"] == "Central district / North"
+    assert not any(
+        condition_matches("Area of Example in Outer district in North?", r) for r in facts
+    )

@@ -40,6 +40,7 @@ def qualify(records):
             continue
         fact["scopes"] = sorted(options)
         fact["scope"] = label
+        fact["subqualifier"] = fact["qualifier"]
         fact["qualifier"] = " / ".join(filter(None, [label, fact["qualifier"]]))
         fact["locator"] = dict(fact["locator"], scope_row=row)
         fact["quote"] = f"{label} | {fact['quote']}"
