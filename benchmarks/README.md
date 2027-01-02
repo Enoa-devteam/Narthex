@@ -85,3 +85,20 @@ python -m benchmarks.manual $report "$private/review49.html"
 ### 向量通道对照
 
 在本轮独立回放归档后执行 `python -m benchmarks.paired $atlas "$private/pairs48.json"`，覆盖上一套的描述题和 E081。使用另一输出文件并追加 `--suite acceptance49` 可以复查本轮描述题。每题只让模型生成一次规划，两组复用同一规划，交替先后顺序，分别建立会话、检索和回答。保留相同名称索引，仅切换向量通道。输出含原文，限本地使用。核对目标页精读、进入提示、机械标记和引用，耗时比较扣除各次规划阶段。每组每题一次，仅用于开发诊断。
+
+## P4.10 第七套百题
+
+按上节准备同版地理双卷、名称索引和 v2 向量索引。先执行全部预检。单独使用新的私有输出目录，固定启用向量以保持与第六套一致的检索条件。首测含 15 道描述题，其中五道中文提问、英文取证。每次回答使用新会话。人工评分与自动检查分开保存。
+
+```powershell
+$env:KIWIX_VECTOR_POLICY = "always"
+python -m benchmarks.bank --data $data --geography $atlas
+$tree = git write-tree
+$report = "$private/acceptance410.json"
+python -m zim_pro.evaluate --suite acceptance410 --mode real --revision "tree-$tree" --data $atlas --cache resident --passages --gpu --output $report
+python -m benchmarks.review $report "$private/checks410.json"
+python -m benchmarks.rebind $report $atlas "$private/bindings410.json"
+python -m benchmarks.manual $report "$private/review410.html"
+```
+
+复查旧题时，在合入自适应检索的组合中使用 `python -m benchmarks.paired $atlas "$private/arms49.json" --suite acceptance49 --adaptive`。回归与对照均独立于首测，不能合并计分。
