@@ -24,3 +24,8 @@ def test_limit_unknown_and_language():
     assert not aliases("未知地名", "en")
     assert not aliases("Norwayville", "zh")
     assert len(aliases("日本中国亚洲非洲欧洲澳大利亚加拿大新西兰", "eng")) <= 6
+
+
+def test_two_pairs_fit_one_conjunction():
+    q = "位于澳大拉西亚与东南亚之间、连接印度洋和太平洋"
+    assert aliases(q, "en")[0] == "Australasia Southeast Asia Indian Ocean Pacific Ocean"

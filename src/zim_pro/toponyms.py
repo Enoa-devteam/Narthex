@@ -55,7 +55,7 @@ def expand(parts, languages):
     queries = []
     # Prefer a conjunction over searching only a common country name.
     if len(english) > 1:
-        queries.append(" ".join(english[-3:]))
+        queries.append(" ".join(english[-4:]))
     queries.extend(english)
     if "zh" in languages:
         for en, source in found.items():
