@@ -41,9 +41,9 @@ READING = re.compile(
     rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})"
     r"(?:\s+(?P<inches>\d{1,2})\s+in)?\s*[)）])"
     rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"
-    r"(?:\s+(?P<datum>(?:NAVD|NGVD) \d{2}))?"
+    r"(?:\s+(?P<datum>DE-NHN|(?:NAVD|NGVD) \d{2}))?"
     r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\)"
-    r"|\s+(?:Ranked [1-9]\d{0,3}(?:st|nd|rd|th)|第[1-9]\d{0,3}))?"
+    r"|\s*（第[1-9]\d{0,3}）|\s+(?:Ranked [1-9]\d{0,3}(?:st|nd|rd|th)|第[1-9]\d{0,3}))?"
 )
 FACTORS = {
     "m": 1,
@@ -103,6 +103,35 @@ def parse(key, part):
     return value, unit, datum
 
 
+# Only labelled topographic names, never arbitrary parenthetical comments.
+SUMMIT = re.compile(
+    r"\s+[(（](?P<name>(?:(?:Mount|Peak|Summit|Mt\.) [A-Z][\w'-]*(?: [A-Z][\w'-]*){0,4}"
+    r"|(?:[A-Z][\w'-]* ){1,4}(?:Peak|Summit|Top|Hochthron|Horn|Mountain)"
+    r"|[一-龥]{1,18}[峰頂顶]))[)）]$"
+)
+INTERVAL = re.compile(r"\s*(?:–|—|至|\bto\b)\s*")
+
+
+def reading(key, fragment):
+    peak = ""
+    if key == "elevation" and (location := SUMMIT.search(fragment)):
+        peak = location["name"]
+        fragment = fragment[: location.start()]
+    if result := parse(key, fragment):
+        return (*result, peak)
+    sides = INTERVAL.split(fragment)
+    if len(sides) != 2:
+        return
+    first, last = (parse(key, x) for x in sides)
+    if not first or not last or first[1:] != last[1:]:
+        return
+    if not all(re.fullmatch(NUMBER, x[0]) for x in (first, last)):
+        return
+    if amount(first[0]) >= amount(last[0]):
+        return
+    return f"{first[0]}–{last[0]}", first[1], first[2], peak
+
+
 def measurements(label, raw, subject, where):
     key = next((k for k, p in LABELS.items() if re.fullmatch(p, label, re.I)), None)
     if not key or len(raw) >= 360:
@@ -118,10 +147,10 @@ def measurements(label, raw, subject, where):
         return []
     records = []
     for name, fragment in zip(["", *names], parts[::2], strict=True):
-        result = parse(key, fragment)
+        result = reading(key, fragment)
         if not result:
             return []
-        value, unit, datum = result
+        value, unit, datum, peak = result
         start = raw.find(name + ":") if name else 0
         if start < 0:
             start = raw.find(name + "：")
@@ -135,7 +164,9 @@ def measurements(label, raw, subject, where):
                 original=raw,
                 value=value,
                 unit=unit,
-                qualifier=datum or name,
+                qualifier=" / ".join(filter(None, (name, peak, datum))),
+                peak=peak,
+                datum=datum or "",
                 when="",
                 locator=where,
                 partitions=names,

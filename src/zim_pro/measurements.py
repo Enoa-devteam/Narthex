@@ -62,8 +62,36 @@ def condition_matches(question, fact):
         return False
     qualifier = fact.get("subqualifier", fact.get("qualifier", ""))
     if fact["property"] == "elevation":
+        if re.search(
+            r"\belevation range\b|海拔(?:范围|範圍|区间|區間)", question, re.I
+        ) and not re.search(r"–|—|to|至", fact.get("value", "")):
+            return False
+        peak = fact.get("peak", "")
+        local = re.compile(
+            r"\bat\s+(?:the\s+)?|峰顶|峰頂|山峰|[\u3400-\u9fff]峰(?!群|林|岭|嶺)"
+            r"|\bof (?:Mount |(?:[\w'-]+ ){1,4}(?:Peak|Summit|Hochthron)\b)",
+            re.I,
+        )
+        # Compare explicitly named articles independently of their translated titles.
+        context = re.sub(
+            r"(?:条目|條目)\s*[^，。？！]{1,64}?\s*(?:和|与|與)\s*[^，。？！]{1,64}?\s*中的",
+            "",
+            question,
+        )
+        if local.search(context):
+            rest = re.sub(re.escape(fact.get("subject", "")), "", context, flags=re.I)
+            if peak:
+                rest = re.sub(
+                    r"(?:\bat\s+(?:the\s+)?)?" + re.escape(peak) + r"(?![a-z])",
+                    "",
+                    rest,
+                    flags=re.I,
+                )
+            if local.search(rest):
+                return False
+        qualifier = fact.get("datum", qualifier)
         datums = re.findall(
-            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)"
+            r"\bDE-NHN\b|\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)"
             r"|\babove (?:NHN|NN|HN)\b|\((?:AA|NHN|NN|HN)\)",
             question,
             re.I,
