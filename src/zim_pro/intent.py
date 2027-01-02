@@ -254,6 +254,11 @@ def requested_fields(question):
         positive = EXCLUSION.split(clause, maxsplit=1)[0]
         if positive:
             positives.append(positive)
+    # Geographic collective nouns are not requests for a periodic table group.
+    positives = [
+        re.sub(r"\bgroup of (?:islands|lakes|mountains|rivers)\b", "", s, flags=re.I)
+        for s in positives
+    ]
     return [
         k for k, pattern in FIELDS.items() if any(re.search(pattern, s, re.I) for s in positives)
     ]

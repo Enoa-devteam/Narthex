@@ -37,3 +37,21 @@ def test_field_boundary():
     assert not page("Valley", "Atomic mass", "12 u")["records"] or all(
         f["property"] == "mass" for f in page("Valley", "Atomic mass", "12 u")["records"]
     )
+
+
+@pytest.mark.parametrize(
+    "value", ["120 km 2 (46 mi 2 )", "120平方公里（46平方英里）", "120 km² (46 sq mi) ( 21st )"]
+)
+def test_alternative_area_scales(value):
+    p = page("Bay", "Area", value)
+    assert p["records"][0]["unit"] == "km²" and value in p["body"]
+    assert not page("Bay", "Area", "120 km² (80 km²)")["records"]
+    assert not page("Bay", "Area", "120 km² North 80 km²")["records"]
+
+
+def test_geographic_collectives():
+    from zim_pro.intent import requested_fields
+
+    assert requested_fields("Area of the Western Group of Islands?") == ["area"]
+    assert requested_fields("Group of Neon?") == ["group"]
+    assert page("Peak", "Elevation", "305 m (1,001 feet)")["records"][0]["value"] == "305"

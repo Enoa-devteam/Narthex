@@ -9,7 +9,17 @@ LABELS = {
     "area": r"表?面[积積]|(?:Surface )?area",
 }
 NUMBER = r"[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-LENGTH = {"公尺": "m", "米": "m", "m": "m", "英尺": "ft", "ft": "ft", "km": "km", "公里": "km"}
+LENGTH = {
+    "公尺": "m",
+    "米": "m",
+    "m": "m",
+    "英尺": "ft",
+    "ft": "ft",
+    "feet": "ft",
+    "foot": "ft",
+    "km": "km",
+    "公里": "km",
+}
 AREA = {
     "km²": "km²",
     "km2": "km²",
@@ -19,10 +29,15 @@ AREA = {
     "m2": "m²",
     "平方米": "m²",
     "sqmi": "sq mi",
+    "mi2": "sq mi",
+    "mi²": "sq mi",
+    "平方英里": "sq mi",
 }
+UNIT = r"(?:(?:km|mi|m)\s*[²2]|sq mi|[A-Za-z一-龥]+)"
 READING = re.compile(
-    rf"({NUMBER})\s*(km\s*[²2]|m\s*[²2]|sq mi|[A-Za-z一-龥]+)"
-    rf"(?:\s*[(（]\s*{NUMBER}\s*(km\s*[²2]|m\s*[²2]|sq mi|[A-Za-z一-龥]+)\s*[)）])?"
+    rf"({NUMBER})\s*({UNIT})"
+    rf"(?:\s*[(（]\s*{NUMBER}\s*({UNIT})\s*[)）])?"
+    r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\))?"
 )
 
 
@@ -33,7 +48,8 @@ def measurement(label, raw, subject, where):
         return
     units = AREA if key == "area" else LENGTH
     unit = units.get(match[2].replace(" ", ""))
-    if not unit or (match[3] and match[3].replace(" ", "") not in units):
+    secondary = units.get(match[3].replace(" ", "")) if match[3] else None
+    if not unit or (match[3] and (not secondary or secondary == unit)):
         return
     if key != "elevation" and match[1].startswith(("-", "−")):
         return
