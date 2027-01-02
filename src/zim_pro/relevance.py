@@ -2,6 +2,7 @@
 
 import re
 
+from .clues import cues
 from .entities import REQUEST, STOP
 from .intent import matches
 from .verification import LABELS
@@ -31,6 +32,9 @@ class Relevance:
             )
         )
 
+        if self.descriptive:
+            self.words = cues(question) - STOP - GENERIC
+
     def score(self, title, markdown):
         name = title.casefold().strip()
         if not name:
@@ -58,7 +62,9 @@ class Relevance:
                 )
             ):
                 return 4.0, "alias_context"
-            best = max(best, len(self.words & terms(snippet)))
+            best = max(
+                best, len(self.words & (cues(snippet) if self.descriptive else terms(snippet)))
+            )
         if best >= 3:
             return round(5 * best / len(self.words), 4), "description_overlap"
         return 0.0, ""

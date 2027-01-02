@@ -128,6 +128,20 @@ def mentions(text, name):
     return name in text
 
 
+def event_year(question, quote, year):
+    """A location between an event and its year must stay in the same clause."""
+    event = re.compile(
+        rf"\b(designed|discovered|invented|introduced|synthesized)"
+        rf"(?: at [\w -]{{1,50}}?)? in {year}\b",
+        re.I,
+    )
+
+    def actions(text):
+        return {m[1].casefold() for m in event.finditer(text)}
+
+    return bool(actions(question) & actions(quote))
+
+
 def observations(question, pages, wanted):
     fuzzy = bool(FILAMENT.search(question))
     named = {group for _, group in matches(question)}
@@ -241,14 +255,12 @@ def observations(question, pages, wanted):
         # inside the validated introduction, never merely in a model query.
         if len(years) == 1 and candidates and "date" not in wanted:
             proof = candidates[page["n"]][1]
-            event = rf"\b(?:designed|discovered|invented|introduced|synthesized) in {years[0]}\b"
             if (
                 proof
                 and proof.get("qualifier") == "lead"
-                and re.search(event, question, re.I)
                 and any(
                     f["property"] == "name"
-                    and re.search(event, f["quote"], re.I)
+                    and event_year(question, f["quote"], years[0])
                     and digest([proof["source_id"], f["locator"], f["quote"]])
                     == proof["fragment_id"]
                     for f in page["records"]
