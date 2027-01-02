@@ -32,6 +32,8 @@ def expected_claim(case, path, claim):
         )
     if key == "atomic_number":
         key = "number"
+    if key == "melting_point" and not claim.get("unit"):
+        return False
     return case["fields"].get(key) == claim["value"]
 
 
@@ -111,17 +113,20 @@ def check_trial(case, row, lookup, counts):
 
 
 def audit(report, directory):
-    if report["conditions"]["suite"] != "acceptance45":
-        raise ValueError("This field mapping only covers acceptance45")
+    suite = report["conditions"]["suite"]
+    if suite not in ("acceptance45", "acceptance46"):
+        raise ValueError("This field mapping requires acceptance45 or acceptance46")
     review = aggregate(report)
-    cases = {c["id"]: c for c in load("acceptance45")}
+    cases = {c["id"]: c for c in load(suite)}
     counts = Counter()
     errors = defaultdict(set)
     archives = {}
     with TemporaryDirectory() as tmp:
         for lang, spec in PROTOCOL["archives"].items():
             path = (
-                make_conflicts(Path(tmp), load("conflicts45"))
+                make_conflicts(
+                    Path(tmp), load("conflicts46" if suite == "acceptance46" else "conflicts45")
+                )
                 if lang == "synthetic"
                 else directory / spec["file"]
             )

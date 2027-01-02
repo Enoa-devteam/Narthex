@@ -61,9 +61,32 @@ def validate(regression, acceptance):
 FROZEN45 = "6fa0dbb232c729d6e1ac6239441198e929bbbb0f6a1f35db8c2f6b6b2334f2e7"
 
 
+FROZEN46 = "b19d743176d73959685a4637146fa2ee6972446acc9a0c8ce5ec0a64cfad76cf"
+
+
 def validate45(cases, conflicts):
+    _validate_frozen(cases, conflicts, load("acceptance"), FROZEN45)
+
+
+def validate46(cases, conflicts):
+    _validate_frozen(cases, conflicts, load("acceptance") + load("acceptance45"), FROZEN46)
+
+
+def replay_conflicts(suite, cases):
+    if suite == "acceptance":
+        validate(load("regression"), cases)
+        return load("conflicts")
+    source, check = {
+        "acceptance45": ("conflicts45", validate45),
+        "acceptance46": ("conflicts46", validate46),
+    }[suite]
+    ledger = load(source)
+    check(cases, ledger)
+    return ledger
+
+
+def _validate_frozen(cases, conflicts, old, fingerprint):
     validate(load("regression"), cases)
-    old = load("acceptance")
     entities = {norm(row["entity"]) for row in old}
     questions = {norm(row["question"]) for row in old}
     references = {tuple(ref) for row in old for ref in row["sources"]}
@@ -75,7 +98,7 @@ def validate45(cases, conflicts):
         ):
             raise ValueError("Overlap with development cases")
     material = json.dumps([cases, conflicts], sort_keys=True).encode()
-    if hashlib.sha256(material).hexdigest() != FROZEN45:
+    if hashlib.sha256(material).hexdigest() != fingerprint:
         raise ValueError("Independent replay bank changed")
 
 
@@ -116,8 +139,12 @@ def verify(directory):
         if str(a.uuid) != spec["uuid"] or a.get_metadata("Date").decode() != spec["date"]:
             raise ValueError(f"Wrong snapshot: {key}")
         archives[key] = a
-    conflicts = {r["path"]: r["text"] for r in load("conflicts") + load("conflicts45")}
-    for row in load("acceptance") + load("acceptance45") + load("regression"):
+    conflicts = {
+        r["path"]: r["text"] for r in load("conflicts") + load("conflicts45") + load("conflicts46")
+    }
+    for row in (
+        load("acceptance") + load("acceptance45") + load("acceptance46") + load("regression")
+    ):
         for lang, path in row["sources"]:
             if lang == "synthetic":
                 if row["fields"][path[-1]] not in conflicts[path]:
@@ -147,7 +174,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     validate(load("regression"), load("acceptance"))
     validate45(load("acceptance45"), load("conflicts45"))
-    print("Seven regression and two 100-case banks validated")
+    validate46(load("acceptance46"), load("conflicts46"))
+    print("Seven regression and three 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")
