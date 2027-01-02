@@ -114,6 +114,24 @@ root 根部
 bark 树皮 樹皮
 extract extracted 提取
 america 美国 美國
+mountain mountains 山峰 高山
+range 山脉 山脈
+volcano 火山
+island 岛屿 島嶼
+lake 湖泊
+river 河流
+freshwater 淡水
+salt 盐水 鹽水
+border 边界 邊界
+northern 北部
+southern 南部
+eastern 东部 東部
+western 西部
+national 国家 國家
+park 公园 公園
+glacier 冰川
+peninsula 半岛 半島
+reservoir 水库 水庫
 """.strip().splitlines()
 WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
 # Expand phrases before individual Han matches. A compound observation can

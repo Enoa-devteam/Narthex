@@ -14,7 +14,8 @@ STOP = set(
     """what which where when this that with also into from give answer name known
 chemical molecular formula compound element symbol identify english called source sources
 please using article citation citations description atomic number following provide commonly
-find tell often used about reference material substance according popular""".split()
+find tell often used about reference material substance according popular
+unit units elevation area average maximum depth place""".split()
 )
 
 
@@ -122,11 +123,12 @@ def identity_evidence(question, fact):
             )
         return bool(
             re.search(
-                r"(?:known as|called|systematically named|systematic name|又称|又稱|也叫|"
+                r"(?:known as|called|or simply|systematically named|systematic name|又称|又稱|也叫|"
                 r"英[语語文](?:名[称稱]?)?\s*[:：]|中文名\s*[:：])\s*"
+                + r"(?:the )?"
                 + re.escape(name)
                 + r"(?=\s*(?:[,./;()，。；（）]|$))",
-                quote[:200],
+                quote[:480],
                 re.I,
             )
         )
