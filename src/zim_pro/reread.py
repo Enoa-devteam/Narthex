@@ -32,6 +32,22 @@ def inspect_page(item, question, wanted, budget):
             if r["quote"] not in lines:
                 lines.append(r["quote"])
             matched.add(r["property"])
+        # A second sentence can distinguish otherwise identical definitions.
+        # Retain only a verified extension of this exact lead and keep fields in budget.
+        for record in records:
+            if (
+                proof["qualifier"] == "lead"
+                and record["property"] == "name"
+                and record["qualifier"] == "lead"
+                and record["locator"].get("paragraph") == proof["locator"].get("paragraph")
+                and record["quote"].startswith(lines[0])
+                and record["quote"] != lines[0]
+                and len(record["quote"]) <= 320
+                and identity_evidence(question, record)
+                and len("\n".join([record["quote"], *lines[1:]])) <= budget
+            ):
+                lines[0] = record["quote"]
+                break
         prefix = "\n".join(lines)
         if len(prefix) <= budget:
             priority = 2 if wanted and wanted <= matched else 1

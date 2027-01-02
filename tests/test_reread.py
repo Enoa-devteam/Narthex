@@ -60,3 +60,16 @@ def test_no_evidence_or_direct(monkeypatch):
     assert chosen[0]["title"] == "One"
     _, entries = rank(monkeypatch, "What is the elevation of Alpha?", ["Alpha"])
     assert all("reread" not in e for e in entries)
+
+
+def test_preserve_location_sentence():
+    from zim_pro.reread import inspect_page
+
+    intro = "Oak is a small glacial lake in Kent. It lies near Garden Village."
+    article = Article("Oak", "Oak", "text/html", f"<p>{intro}</p>".encode())
+    item = dict(article=article, title="Oak", excerpt="other")
+    assert inspect_page(item, Q, {"elevation"}, 2400) == 1
+    assert item["excerpt"].startswith(intro)
+    item["excerpt"] = "other"
+    assert inspect_page(item, Q, {"elevation"}, 42) == 1
+    assert "Garden" not in item["excerpt"]
