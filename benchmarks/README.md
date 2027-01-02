@@ -65,3 +65,19 @@ python -m benchmarks.manual $report "$private/review.html"
 ```
 
 `--gpu` 用于 NVIDIA 采样。若环境不支持则移除该选项并单独记录。沿用上节独立复核与导出评分流程。检查数值时还应核对平均或极值、原表单位、描述性线索及同名地点的消歧。不得将开发中重跑的结果写回首测。
+
+## P4.9 第六套百题
+
+使用新目录保存结果。按 [名称索引](../docs/narthex/ALIGNMENT.zh-CN.md) 和 [向量检索](../docs/narthex/VECTORS.zh-CN.md) 在独立环境建立两卷索引，保持 `KIWIX_ALIAS_DB` 与 `KIWIX_VECTOR_DIR` 环境变量有效。语义编码器的版本及摘要已随题库冻结，问答模型的配置由回放报告记录。
+
+```powershell
+python -m benchmarks.bank --data $data --geography $atlas
+$tree = git write-tree
+$report = "$private/acceptance49.json"
+python -m zim_pro.evaluate --suite acceptance49 --mode real --revision "tree-$tree" --data $atlas --cache resident --passages --gpu --output $report
+python -m benchmarks.review $report "$private/checks49.json"
+python -m benchmarks.rebind $report $atlas "$private/bindings49.json"
+python -m benchmarks.manual $report "$private/review49.html"
+```
+
+检查 `vector_scope_or_fallback`。仅模拟台账无需向量索引，其他题要求每个目标卷均有本轮语义召回记录。化学七题单独使用原书库。试题开发复查、实时推理与人工结果分别报告，完成复核后沿用前述评分命令。
