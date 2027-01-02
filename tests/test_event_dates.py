@@ -48,3 +48,16 @@ def test_only_a_bound_event_removes_the_attribute_constraint():
         assert not any(
             c["property"] == "area" for c in adjudicate(prompt, [page], "searched")["claims"]
         )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "Alpha is near Beta, which was founded in 1973.",
+        "Alpha is the oldest park and Beta was founded in 1973.",
+        "甲公园附近的乙公园成立于1973年。",
+        "Alpha is a reserve beside a park established in 1973.",
+    ],
+)
+def test_event_is_about_another_subject(source):
+    assert attribute_years("成立于1973年", source) is None

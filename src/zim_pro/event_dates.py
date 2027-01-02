@@ -42,7 +42,11 @@ def dates(text, source=False):
             ):
                 event = None
             if re.search(
-                r"\b(?:not|never|possibly|reportedly)\b|未曾|并非|並非|未于", clause, re.I
+                r"\b(?:not|never|possibly|reportedly|near|beside|unlike|where|while|although)\b"
+                r"|,\s*(?:which|whose|but)\b|(?-i:and|,)\s+(?-i:[A-Z])[\w-]*\s+was\b"
+                r"|未曾|并非|並非|未于|附近|毗邻|毗鄰|相邻|相鄰|而另",
+                clause,
+                re.I,
             ):
                 event = None
         key = event[1].casefold() if event else ""
@@ -52,6 +56,8 @@ def dates(text, source=False):
 def attribute_years(question, quote):
     """None means unresolved or contradictory event, not a timeless attribute."""
     requested = list(dates(question))
+    if not requested:
+        return set()
     observed = set(dates(quote, source=True))
     years = set()
     for action, year in requested:
