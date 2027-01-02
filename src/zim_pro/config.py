@@ -33,6 +33,7 @@ class Config(BaseSettings):
         return None if value == "" else value
 
     catalog_url: str = "https://library.kiwix.org/catalog/v2/entries"
+    alias_db: Path | None = None
     web_dir: Path | None = None
     # A Redis server to hold the queues of downloads, builds and feed syncs, and a copy of
     # the logs; without one, the queues are kept in the database as before.
