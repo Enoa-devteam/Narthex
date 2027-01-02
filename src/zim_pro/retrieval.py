@@ -647,9 +647,14 @@ def rank(
         ordered = policy.prioritize(usable, candidates)
     floor = KEEP_SHARE * ordered[0]["score"] if ordered else 0.0
     if policy:
-        ordered = reread.prioritize(ordered, policy, trace, EXCERPT_CHARS)
+        ordered = reread.prioritize(ordered, policy, trace, EXCERPT_CHARS, the_plan.queries)
     for item in ordered:
-        if not item.get("_proof") and item["score"] < floor and len(chosen) >= MIN_SOURCES:
+        if (
+            not item.get("_proof")
+            and not item.get("_reserved")
+            and item["score"] < floor
+            and len(chosen) >= MIN_SOURCES
+        ):
             if trace:
                 trace.mark(item["_candidate"], reason="below_floor")
                 continue
@@ -666,6 +671,7 @@ def rank(
         seen.add(fingerprint)
         per_book[book_id] = per_book.get(book_id, 0) + 1
         item.pop("_focus_text", None)
+        item.pop("_reserved", None)
         candidate = item.pop("_candidate")
         chosen.append(item)
         if trace:
