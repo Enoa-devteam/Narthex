@@ -14,7 +14,17 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ai, coverage, evidence, local_model, providers, retrieval, semantic, websearch
+from .. import (
+    ai,
+    coverage,
+    evidence,
+    local_model,
+    providers,
+    retrieval,
+    semantic,
+    vectors,
+    websearch,
+)
 from ..anchors import destinations
 from ..context import Context, get_context, require_admin
 from ..guard import INSTRUCTION, Review, collect, render, supplement
@@ -784,6 +794,19 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                         cancel_event,
                         trace,
                     )
+                    if ctx.config.offline and ctx.config.vector_dir:
+                        async for ping, _ in _with_heartbeat(
+                            vectors.supplement(
+                                ctx.config.vector_dir,
+                                focus,
+                                question,
+                                candidates,
+                                trace,
+                                cancel_event,
+                            )
+                        ):
+                            if ping:
+                                yield ping
                     yield begin("library", "Reading the most promising articles")
                     passages, read = [], 0
                     async for ping, res in _with_heartbeat(
