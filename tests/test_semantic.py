@@ -110,3 +110,14 @@ def test_place_mentioned_in_definition_is_not_the_subject():
     assert not consistent(q, "Example is a peninsula between an island and a bay.", set())
     assert not consistent(q, "The peninsula extends between an island and a bay.", set())
     assert consistent(q, "Example is a bay between an island and a peninsula.", set())
+
+
+def test_between_needs_both_anchors():
+    from zim_pro.clues import between_matches
+
+    q = "记得有座山位于Alpha和Delta之间。"
+    assert between_matches(q, "A mountain between Delta and Alpha.")
+    assert not between_matches(q, "A mountain between Alpha and Gamma.")
+    assert not between_matches(
+        "记得是位于东半岛和西半岛之间的海湾。", "A gulf between some peninsula and a port."
+    )

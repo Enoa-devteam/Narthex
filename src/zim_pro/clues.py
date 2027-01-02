@@ -249,10 +249,37 @@ FEATURE_END = re.compile(
 )
 
 
+def between_matches(question, quote):
+    """Both endpoints must be grounded. A shared feature type is not a place name."""
+    rel = re.search(r"([^，。；!?！？]{1,80}?)(?:之间|之間)", question)
+    if not rel or not re.search("[A-Za-z]{3,}", quote):
+        return True
+    phrase = re.split(r"位[于於]|坐落[于於]|记得是|記得是|在", rel[1])[-1]
+    parts = [p.strip() for p in re.split("[与與和及、]", phrase)]
+    if len(parts) != 2 or any(not p for p in parts):
+        return False
+
+    def endpoint(name):
+        if name in WORDS and WORDS[name] in FEATURES:
+            return r"(?:an? |the )?" + re.escape(WORDS[name])
+        return re.escape(name)
+
+    a, b = map(endpoint, parts)
+    return bool(
+        re.search(
+            r"\bbetween\s+(?:" + a + r"\s+and\s+" + b + "|" + b + r"\s+and\s+" + a + r")(?!\w)",
+            quote,
+            re.I,
+        )
+    )
+
+
 def feature_matches(question, quote):
     """For a named feature type, require its definition, not a nearby place mention."""
     if not REQUEST_DESCRIPTION.search(question):
         return True
+    if not between_matches(question, quote):
+        return False
     target = FEATURE_END.search(question)
     if not target:
         return True
