@@ -18,7 +18,7 @@ from zim_pro.library.reader import read_article
 from zim_pro.library.scanner import read_book
 from zim_pro.verification import match_claim
 
-from .bank import PROTOCOL, load, make_conflicts
+from .bank import PROTOCOL, load, make_conflicts, protocol_for, verify_hash
 from .review import aggregate
 
 
@@ -32,6 +32,8 @@ def expected_claim(case, path, claim):
         )
     if key == "atomic_number":
         key = "number"
+    if key in case.get("units", {}) and case["units"][key] != claim.get("unit"):
+        return False
     if key == "melting_point":
         if not claim.get("unit") or (case.get("unit") and claim["unit"] != case["unit"]):
             return False
@@ -40,11 +42,11 @@ def expected_claim(case, path, claim):
     return case["fields"].get(key) == claim["value"]
 
 
-def check_trial(case, row, lookup, counts):
+def check_trial(case, row, lookup, counts, protocol=PROTOCOL):
     trace = row.get("trace", {})
     sources = {s["n"]: s for s in trace.get("sources", [])}
     scope = {b["id"]: b for b in trace.get("scope", [])}
-    expected = {(PROTOCOL["archives"][lang]["book"], path) for lang, path in case["sources"]}
+    expected = {(protocol["archives"][lang]["book"], path) for lang, path in case["sources"]}
     issues = set()
     for s in sources.values():
         counts["inputs"] += 1
@@ -66,7 +68,7 @@ def check_trial(case, row, lookup, counts):
         # The temporary synthetic archive receives a fresh UUID on every build.
         # Replay the frozen HTML with the UUID captured at request time.
         recorded = scope.get(s["book"], {})
-        if s["book"] == PROTOCOL["archives"]["synthetic"]["book"]:
+        if s["book"] == protocol["archives"]["synthetic"]["book"]:
             edition = dict(edition, uuid=recorded.get("uuid"))
         if not edition["uuid"] or any(edition[k] != recorded.get(k) for k in ("uuid", "date")):
             issues.add("wrong_edition")
@@ -118,20 +120,22 @@ def check_trial(case, row, lookup, counts):
 
 def audit(report, directory):
     suite = report["conditions"]["suite"]
-    if suite not in ("acceptance45", "acceptance46", "acceptance47"):
-        raise ValueError("This field mapping requires acceptance45, acceptance46 or acceptance47")
+    if suite not in ("acceptance45", "acceptance46", "acceptance47", "acceptance48"):
+        raise ValueError("This field mapping requires acceptance45 through acceptance48")
+    protocol = protocol_for(suite)
     review = aggregate(report)
     cases = {c["id"]: c for c in load(suite)}
     counts = Counter()
     errors = defaultdict(set)
     archives = {}
     with TemporaryDirectory() as tmp:
-        for lang, spec in PROTOCOL["archives"].items():
+        for lang, spec in protocol["archives"].items():
             path = (
                 make_conflicts(Path(tmp), load(suite.replace("acceptance", "conflicts")))
                 if lang == "synthetic"
                 else directory / spec["file"]
             )
+            verify_hash(path, spec)
             info = read_book(path)
             if info["date"] != spec["date"] or (
                 lang != "synthetic" and info["uuid"] != spec["uuid"]
@@ -154,7 +158,7 @@ def audit(report, directory):
 
         for row in report["trials"]:
             case = cases[row["id"]]
-            errors[row["id"]].update(check_trial(case, row, lookup, counts))
+            errors[row["id"]].update(check_trial(case, row, lookup, counts, protocol))
         archives.clear()
     for key, item in review["cases"].items():
         for flags in item["flags"]:

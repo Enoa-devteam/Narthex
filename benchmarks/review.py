@@ -9,7 +9,7 @@ from pathlib import Path
 
 from zim_pro.eval_report import fields_missing
 
-from .bank import COUNTS, PROTOCOL, load, replay_conflicts
+from .bank import COUNTS, load, protocol_for, replay_conflicts
 
 
 def trial_flags(case, row, archives):
@@ -35,6 +35,16 @@ def trial_flags(case, row, archives):
         flags.add("broken_link")
     if fields_missing(row.get("answer", ""), case["fields"]):
         flags.add("missing_value")
+    for key, unit in case.get("units", {}).items():
+        if not re.search(
+            r"(?<![\d.,])"
+            + re.escape(case["fields"][key])
+            + r"\s*"
+            + re.escape(unit)
+            + r"(?![\w²³/])",
+            row.get("answer", ""),
+        ):
+            flags.add("missing_unit")
     verdict = row.get("verification", {})
     status = verdict.get("status", "unknown")
     category = case["category"]
@@ -58,16 +68,16 @@ def trial_flags(case, row, archives):
 def aggregate(report):
     conditions = report["conditions"]
     suite = conditions["suite"]
-    if suite not in ("acceptance", "acceptance45", "acceptance46", "acceptance47"):
+    if suite not in ("acceptance", "acceptance45", "acceptance46", "acceptance47", "acceptance48"):
         raise ValueError("Require a matching real acceptance replay with --passages")
     cases = load(suite)
-    protocol = dict(PROTOCOL, synthetic_cases=replay_conflicts(suite, cases))
+    protocol = dict(protocol_for(suite), synthetic_cases=replay_conflicts(suite, cases))
     fingerprint = hashlib.sha256(json.dumps([protocol, cases], sort_keys=True).encode()).hexdigest()
     if (
         conditions["mode"] != "real"
         or not conditions.get("passages")
         or conditions["corpus"] != fingerprint
-        or conditions["snapshots"] != PROTOCOL["archives"]
+        or conditions["snapshots"] != protocol["archives"]
     ):
         raise ValueError("Require a matching real acceptance replay with --passages")
     grouped = defaultdict(list)
@@ -90,7 +100,7 @@ def aggregate(report):
             raise ValueError("Expected one initial and two warm requests")
         if any(r["category"] != case["category"] or r["mode"] != "real" for r in rows):
             raise ValueError("Wrong category or mode")
-        flags = [trial_flags(case, row, PROTOCOL["archives"]) for row in rows]
+        flags = [trial_flags(case, row, protocol["archives"]) for row in rows]
         if not any(flags):
             counts[case["category"]] += 1
         details[case["id"]] = {
