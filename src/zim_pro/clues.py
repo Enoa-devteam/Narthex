@@ -253,12 +253,16 @@ FEATURE_END = re.compile(
 def between_matches(question, quote):
     """Both endpoints must be grounded. A shared feature type is not a place name."""
     rel = re.search(r"([^，。；!?！？]{1,80}?)(?:之间|之間)", question)
-    if not rel or not re.search("[A-Za-z]{3,}", quote):
+    if not rel:
         return True
     phrase = re.split(r"位[于於]|坐落[于於]|记得是|記得是|在", rel[1])[-1]
     parts = [p.strip() for p in re.split("[与與和及、]", phrase)]
     if len(parts) != 2 or any(not p for p in parts):
         return False
+
+    if not re.search("[A-Za-z]{3,}", quote):
+        a, b = map(re.escape, parts)
+        return bool(re.search(rf"(?:{a}[与與和及、]{b}|{b}[与與和及、]{a})(?:之间|之間)", quote))
 
     def endpoint(name):
         if name in WORDS and WORDS[name] in FEATURES:
