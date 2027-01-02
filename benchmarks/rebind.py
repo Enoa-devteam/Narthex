@@ -120,8 +120,14 @@ def check_trial(case, row, lookup, counts, protocol=PROTOCOL):
 
 def audit(report, directory):
     suite = report["conditions"]["suite"]
-    if suite not in ("acceptance45", "acceptance46", "acceptance47", "acceptance48"):
-        raise ValueError("This field mapping requires acceptance45 through acceptance48")
+    if suite not in (
+        "acceptance45",
+        "acceptance46",
+        "acceptance47",
+        "acceptance48",
+        "acceptance49",
+    ):
+        raise ValueError("This field mapping requires acceptance45 through acceptance49")
     protocol = protocol_for(suite)
     review = aggregate(report)
     cases = {c["id"]: c for c in load(suite)}

@@ -84,11 +84,22 @@ FROZEN48 = "62110083ec31b4e1678b4d44175ec095a6b2238294da62484ec39d6b5c736c12"
 PROTOCOL48 = "ff0241f472bd523f5c2e6f5b8789c2387dca5f8d7a7c8c88173afe2e8f4b4e1a"
 
 
+FROZEN49 = "3c7f19819a13b65bc5db048c274c189666679e04209c7dd245afdee486d9f84f"
+PROTOCOL49 = "e87bcc66ca03630105c7c190da0a6b0b064550d4b5a433f6496bfc92beb41577"
+
+
+def validate49(cases, conflicts):
+    protocol_for("acceptance49")
+    old = [c for suffix in ("", "45", "46", "47", "48") for c in load("acceptance" + suffix)]
+    _validate_frozen(cases, conflicts, old, FROZEN49)
+
+
 def protocol_for(suite):
-    if suite != "acceptance48":
+    if suite not in ("acceptance48", "acceptance49"):
         return PROTOCOL
-    spec = json.loads((ROOT / "protocol48.json").read_text(encoding="utf8"))
-    if hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest() != PROTOCOL48:
+    expected = PROTOCOL49 if suite == "acceptance49" else PROTOCOL48
+    spec = json.loads((ROOT / f"protocol{suite[-2:]}.json").read_text(encoding="utf8"))
+    if hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest() != expected:
         raise ValueError("Geographic protocol changed")
     return spec
 
@@ -114,6 +125,7 @@ def replay_conflicts(suite, cases):
         "acceptance45": ("conflicts45", validate45),
         "acceptance46": ("conflicts46", validate46),
         "acceptance48": ("conflicts48", validate48),
+        "acceptance49": ("conflicts49", validate49),
         "acceptance47": ("conflicts47", validate47),
     }[suite]
     ledger = load(source)
@@ -183,9 +195,10 @@ def verify(directory, *, geography=False):
         + load("conflicts46")
         + load("conflicts47")
         + load("conflicts48")
+        + load("conflicts49")
     }
     for row in (
-        load("acceptance48")
+        load("acceptance48") + load("acceptance49")
         if geography
         else (
             load("acceptance")
@@ -242,10 +255,11 @@ if __name__ == "__main__":
     validate46(load("acceptance46"), load("conflicts46"))
     validate47(load("acceptance47"), load("conflicts47"))
     validate48(load("acceptance48"), load("conflicts48"))
+    validate49(load("acceptance49"), load("conflicts49"))
     if args.geography:
         verify(args.geography, geography=True)
         print("Geography references and units verified")
-    print("Seven regression and five 100-case banks validated")
+    print("Seven regression and six 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")
