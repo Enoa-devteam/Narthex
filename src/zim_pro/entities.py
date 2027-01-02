@@ -48,7 +48,8 @@ def profile_records(node, title, section, table, paragraph, text):
     if node.tag == "p" and paragraph < 4:
         intro = text(node)[:480]
         if len(intro) >= 40 and re.match(
-            r"(?:the (?:atoms of |properties of )?)?" + re.escape(title) + r"s?(?![a-z])",
+            r"(?:in (?:chemistry|physics|mineralogy),? )?"
+            r"(?:an? |the (?:atoms of |properties of )?)?" + re.escape(title) + r"s?(?![a-z])",
             intro,
             re.I,
         ):
@@ -130,6 +131,9 @@ def identity_evidence(question, fact):
             )
         )
     if fact["qualifier"] != "lead":
+        return False
+    if fact.get("subject") and fact["subject"].casefold() in question.casefold():
+        # A complete direct title alone is not a request to verify a description.
         return False
     return consistent(question, quote, STOP)
 

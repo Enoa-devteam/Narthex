@@ -87,6 +87,21 @@ solution 溶液
 aqueous 水溶液
 heterocyclic 杂环 雜環
 isomer 异构体 異構體
+flavonoid 黄酮类 黃酮類
+rare 稀有的 罕见 罕見
+grey gray 灰色
+garnet 石榴石
+rotator 旋转器 旋轉器
+faraday 法拉第
+reaction 反应 反應
+cholesterol 胆固醇 膽固醇
+ozone 臭氧
+fungi fungus 真菌
+surface 表面
+area 面积 面積
+sponge 海绵 海綿
+coarse 粗糙
+catalytic 催化
 cyclic 环状 環狀
 catalyst 催化剂 催化劑
 polymer 聚合物
@@ -165,6 +180,11 @@ def consistent(question, quote, stop):
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", question, re.I):
         return False
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
+        return False
+    parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
+    if parent and not re.search(
+        r"\bsub[- ]?family of " + re.escape(parent[1]) + r"\b", quote, re.I
+    ):
         return False
     # Do not invert "analogue of X" when both names occur in the same lead.
     if "类似物" in question:

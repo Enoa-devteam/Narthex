@@ -31,3 +31,20 @@ def test_event_scope_uses_proven_sentence():
     assert event_year("designed at North College in 1981", "designed in 1981", "1981")
     assert not event_year("designed in 1981", "designed in 1970, sold in 1981", "1981")
     assert not event_year("designed in 1981", "discovered in 1981", "1981")
+
+
+def test_parent_class_is_not_its_own_subfamily():
+    from zim_pro.entities import identity_evidence
+
+    q = "I recall a sub-family of minerals named after a mountain."
+    wrong = "Minerals are a family of substances named after a mountain."
+    assert not consistent(q, wrong, set())
+    assert consistent(q, "A subfamily of minerals named after a mountain.", set())
+    assert not identity_evidence(
+        "Formula of White Blue Crystal?",
+        dict(
+            subject="White Blue Crystal",
+            qualifier="lead",
+            quote="White Blue Crystal is an inorganic chemical.",
+        ),
+    )
