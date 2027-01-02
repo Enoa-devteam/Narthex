@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 
+from . import spatial
 from .clues import REQUEST_DESCRIPTION
 from .entities import REQUEST, identity_evidence
 from .providers import AIError, complete, split_reasoning
@@ -46,8 +47,9 @@ async def reorder(provider, model, question, items, trace):
     data = [
         dict(id=i, title=r["subject"][:100], evidence=r["quote"]) for i, r in candidates.items()
     ]
+    structured = bool(REQUEST_DESCRIPTION.search(question) and spatial.REQUEST.search(question))
     messages = [
-        dict(role="system", content=PROMPT),
+        dict(role="system", content=PROMPT + (spatial.PROMPT if structured else "")),
         dict(
             role="user",
             content=json.dumps(dict(question=question, candidates=data), ensure_ascii=False),
@@ -69,7 +71,8 @@ async def reorder(provider, model, question, items, trace):
     except (ValueError, RecursionError):
         return
     detail["result"] = "unverified"
-    if not isinstance(obj, dict) or set(obj) != {"id", "quote"}:
+    keys = {"id", "quote", "links"} if structured else {"id", "quote"}
+    if not isinstance(obj, dict) or set(obj) != keys:
         return
     i = obj["id"]
     proof = obj["quote"]
@@ -83,6 +86,12 @@ async def reorder(provider, model, question, items, trace):
         or not identity_evidence(question, dict(fact, quote=proof))
     ):
         return
+    if structured:
+        result = spatial.verify(obj["links"], fact["subject"], proof, fact["quote"], question)
+        if not result:
+            detail["result"] = "rejected_links"
+            return
+        detail["spatial"] = result
     chosen = items.pop(i - 1)
     items.insert(0, chosen)
     if not chosen["excerpt"].startswith(fact["quote"]):

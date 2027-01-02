@@ -5,6 +5,13 @@ from itertools import permutations
 
 # Translation vocabulary only. No entries specify an answer or a relation.
 TERMS = {
+    "澳大拉西亚": "Australasia",
+    "澳大拉西亞": "Australasia",
+    "东南亚": "Southeast Asia",
+    "東南亞": "Southeast Asia",
+    "墨西哥": "Mexico",
+    "加利福尼亚湾": "Gulf of California",
+    "加利福尼亞灣": "Gulf of California",
     "土耳其": "Turkey",
     "日本": "Japan",
     "中国": "China",
@@ -77,7 +84,17 @@ TOKEN = re.compile(
     "|".join(sorted(map(re.escape, TERMS), key=len, reverse=True)) + r"|[A-Za-z]+(?: [A-Z][a-z]+)*"
 )
 MODIFIERS = {"小型": "small", "狭长": "elongated", "狹長": "elongated", "支流": "tributaries"}
-NORMAL = str.maketrans({"連": "连", "間": "间", "與": "与"})
+DIRECTIONS = {
+    "东北部": "northeastern",
+    "西北部": "northwestern",
+    "东南部": "southeastern",
+    "西南部": "southwestern",
+    "北部": "northern",
+    "东部": "eastern",
+    "西部": "western",
+    "南部": "southern",
+}
+NORMAL = str.maketrans({"東": "东", "連": "连", "間": "间", "與": "与"})
 
 
 def translated_relation(question, quote):
@@ -88,9 +105,22 @@ def translated_relation(question, quote):
     if not ops or not kind or not re.search(r"[A-Za-z]{3,}", quote):
         return None
     if len(ops) != 1:
-        return False
+        # Split only coordinated constraints, never lists of endpoints.
+        parts = re.split(r"[、，](?=连接|分隔|位于|位於)", clue[: -len(kind)])
+        if len(parts) != len(ops) or not all(sum(op in part for op in ops) == 1 for part in parts):
+            return False
+        return all(translated_relation(part + kind, quote) is True for part in parts)
     op = ops[0]
     clue = clue[: -len(kind)]
+    # Bind a directional modifier to the same named location.
+    for match in TOKEN.finditer(clue):
+        suffix = next((s for s in DIRECTIONS if clue[match.end() :].startswith(s)), None)
+        if suffix:
+            term = TERMS.get(match[0], match[0])
+            if not re.search(rf"\b{DIRECTIONS[suffix]} {re.escape(term)}\b", quote, re.I):
+                return False
+            clue = clue[: match.end()] + clue[match.end() + len(suffix) :]
+            break
     names = []
     for m in TOKEN.finditer(clue):
         term = TERMS.get(m[0], m[0])
@@ -131,7 +161,8 @@ def translated_relation(question, quote):
             group = group[1:]
     if len(group) != len(set(group)) or len(group) not in ((1,) if op == "排水" else (2, 3)):
         return False
-    first, *rest = re.split(r"(?<=[.!?])\s+", quote, maxsplit=2)
+    definition_text = re.sub(r"\([^()]{0,140}\)", " ", quote)
+    first, *rest = re.split(r"(?<=[.!?])\s+", definition_text, maxsplit=2)
     definition = re.search(r"\b(?:is|are)\s+(?:an?|the)\s+([^,;.]{1,100})", first, re.I)
     if not definition:
         return False
