@@ -57,3 +57,24 @@ def test_never_drop_untranslated_places():
 )
 def test_foreign_predicate_inside_same_introduction(intro):
     assert not consistent("记得是连接Alpha和Beta的海峡。", intro, STOP)
+
+
+def test_english_endpoint_groups():
+    q = "I recall an international strait separating Alpha from Beta and Gamma."
+    assert consistent(
+        q, "Example is an international strait. It separates Alpha from Beta and Gamma.", STOP
+    )
+    for text in [
+        "It connects Alpha to Beta and Gamma.",
+        "It separates Alpha and Beta from Gamma.",
+        "It separates Alpha from Beta. It is near Gamma.",
+        "Another strait separates Alpha from Beta and Gamma.",
+    ]:
+        assert not consistent(q, "Example is an international strait. " + text, STOP)
+    q = "I recall a mountain pass connecting East Valley with Lake Delta."
+    assert consistent(
+        q, "Example is a mountain pass. It connects East Valley with Lake Delta.", STOP
+    )
+    assert not consistent(
+        q, "Example is a mountain pass near a pass connecting East Valley with Lake Delta.", STOP
+    )

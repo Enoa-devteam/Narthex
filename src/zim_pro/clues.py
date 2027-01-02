@@ -4,7 +4,7 @@ import re
 
 from .intent import NAMES
 from .relations import related
-from .waterways import translated_relation
+from .waterways import linked_names, translated_relation
 
 # Map observations, not entities. Repetition and translated synonyms each count once.
 FACETS = """
@@ -157,6 +157,8 @@ northernmost 最北端
 easternmost 最东端 最東端
 westernmost 最西端
 between 之间 之間
+connect connecting connects
+separate separating separates
 """.strip().splitlines()
 WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
 # Expand phrases before individual Han matches. A compound observation can
@@ -312,6 +314,8 @@ def consistent(question, quote, stop):
     if REQUEST_DESCRIPTION.search(question) and not related(question, quote):
         return False
     if REQUEST_DESCRIPTION.search(question):
+        if not linked_names(question, quote):
+            return False
         relation = translated_relation(question, quote)
         if relation is not None:
             return relation

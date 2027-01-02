@@ -173,3 +173,51 @@ def translated_relation(question, quote):
             if re.search(predicate, clause, re.I):
                 return True
     return False
+
+
+PROPER = re.compile(r"\b[A-Z][\w’’-]*\b")
+
+
+def linked_names(question, quote):
+    """For an English gerund, verify endpoint roles before folding the verb form."""
+    match = re.search(r"\b(connecting|separating)\b", question, re.I)
+    if not match:
+        return True
+    separated = match[1].casefold() == "separating"
+    verb = r"separat(?:es|ing)" if separated else r"connect(?:s|ing)"
+    tail = re.split(r"[.!?;]", question[match.end() :], maxsplit=1)[0]
+    join = r"from" if separated else r"with|to"
+    if not re.search(rf"\b(?:{join})\b", tail, re.I):
+        join = "and"
+    parts = re.split(rf"\s+(?:{join})\s+", tail, maxsplit=1, flags=re.I)
+    if len(parts) != 2:
+        return False
+    groups = [set(PROPER.findall(part)) for part in parts]
+    if not all(groups):
+        return False
+    # Parenthetical locations are not endpoints. Stay within one predicate.
+    body = re.sub(r"\([^()]{0,130}\)", " ", quote)
+    for sentence in re.split(r"[.!?;]", body):
+        candidate = re.search(rf"\b{verb}\b", sentence, re.I)
+        if not candidate:
+            continue
+        prefix = sentence[: candidate.start()].strip()
+        if not re.fullmatch(r"It", prefix, re.I):
+            if not re.search(r"\b(?:is|are)\b", prefix, re.I) or re.search(
+                r"\b(?:near|beside|where|while|but)\b|,\s*which\b", prefix, re.I
+            ):
+                continue
+        clause = re.split(
+            r",\s+(?:which|where|while|but)\b|\b(?:near|beside)\b",
+            sentence[candidate.end() :],
+            maxsplit=1,
+            flags=re.I,
+        )[0]
+        sides = re.split(rf"\s+(?:{join})\s+", clause, maxsplit=1, flags=re.I)
+        if len(sides) == 2:
+            left, right = (set(PROPER.findall(side)) for side in sides)
+            if (groups[0] <= left and groups[1] <= right) or (
+                groups[1] <= left and groups[0] <= right
+            ):
+                return True
+    return False
