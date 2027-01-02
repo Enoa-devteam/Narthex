@@ -35,6 +35,7 @@ class Trace:
                 keywords=plan.keywords,
                 books=plan.books,
                 local_fallback=bool(plan.note),
+                spans=getattr(plan, "structure", {}),
             ),
         )
 

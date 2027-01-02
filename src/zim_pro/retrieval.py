@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import structure as spans
 from . import titles as title_search
 from .context import Context
 from .coverage import AMBIGUOUS, FILAMENT, Coverage, identity
@@ -144,6 +145,7 @@ class Plan:
     # Set when the plan was made without the model, and why.
     note: str = ""
     aliases: list[str] = field(default_factory=list)
+    structure: dict = field(default_factory=dict)
 
     def __bool__(self) -> bool:
         return bool(self.queries)
@@ -214,20 +216,22 @@ def _match_book(name: str, ids: set[str]) -> str | None:
     return close[0] if len(close) == 1 and len(lowered) > 3 else None
 
 
-def parse_plan(reply: str, book_ids: set[str]) -> Plan:
+def parse_plan(reply: str, book_ids: set[str], question: str = "") -> Plan:
     """Read the planner's reply, tolerating the liberties small models take with the form."""
     text = split_reasoning(reply)[1] or reply
     text = re.sub(r"```\w*|\*\*", "", text)
     if re.fullmatch(r"\W*none\W*", text, flags=re.I):
         return Plan()
-    plan = Plan()
+    plan = Plan(structure=spans.extract(text, question))
     section = "queries"
     for raw in text.splitlines():
         line = raw.strip()
-        header = re.match(r"^(queries|keywords|books)\s*[:：-]?\s*(.*)$", line, flags=re.I)
+        header = re.match(
+            r"^(queries|keywords|books|intent(?=\s*[:：]))\s*[:：-]?\s*(.*)$", line, flags=re.I
+        )
         if header:
             section, line = header.group(1).lower(), header.group(2)
-        if not line or line.endswith(":"):
+        if section == "intent" or not line or line.endswith(":"):
             continue
         if section == "queries":
             for part in [line] if header is None else re.split(r"[,;]", line):
@@ -282,8 +286,12 @@ async def plan(
         return Plan()
     listing = catalog(books) if len(books) > 1 else ""
     asked = f"{question}\n\nBooks in the library:\n{listing}" if listing else question
+    local = getattr(provider, "local", None) is not None
+    prompt = PLAN_PROMPT
+    if local:
+        prompt = prompt.replace("QUERIES:\n", spans.HEADER + "\nQUERIES:\n", 1) + spans.PROMPT
     messages = [
-        {"role": "system", "content": PLAN_PROMPT},
+        {"role": "system", "content": prompt},
         *history,
         {"role": "user", "content": asked},
     ]
@@ -294,11 +302,15 @@ async def plan(
         note = "Planned without the model."
         if isinstance(exc, TimeoutError):
             note = f"Planning timed out after {PLAN_SECONDS}s. Searching with the question."
-        elif provider.local is not None:
+        elif getattr(provider, "local", None) is not None:
             note = f"{exc} Searching with the question."
         log.info("planning failed, searching with the question's words: %s", exc or note)
         return plan_locally(question, history, note=note)
-    parsed = parse_plan(reply, {b["id"] for b in books})
+    parsed = parse_plan(
+        reply,
+        {b["id"] for b in books},
+        question if local else "",
+    )
     if not parsed.queries:
         if re.fullmatch(r"\W*none\W*", split_reasoning(reply)[1] or reply, flags=re.I):
             return Plan()
@@ -367,6 +379,9 @@ def search_list(the_plan: Plan) -> list[tuple[str, float]]:
         tied = f"{term} {subject}" if subject and subject not in term.split() else term
         searches.append((tied, KEYWORD_WEIGHT))
     searches.extend((alias, 1.0) for alias in the_plan.aliases)
+    if the_plan.structure:
+        extra = dict(spans.hints(the_plan.structure))
+        searches = [*extra.items(), *((q, w) for q, w in searches if q not in extra)]
     return list(dict.fromkeys(searches))
 
 
