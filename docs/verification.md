@@ -10,7 +10,7 @@ npm --prefix web ci
 ./init.ps1
 ```
 
-Bash 使用 `./init.sh`。两个入口都在第一项失败处退出。只改文档时可独立运行 `python scripts/check_docs.py`，不需要模型、npm 或外部服务。
+Bash 使用 `./init.sh`。两个入口都在第一项失败处退出。请为 [E5 可选依赖](narthex/VECTORS.zh-CN.md)另备环境，以免 uv 同步清除它们。只改文档时可独立运行 `python scripts/check_docs.py`，不需要模型、npm 或外部服务。
 
 ## 按风险补充验证
 
@@ -23,7 +23,7 @@ Bash 使用 `./init.sh`。两个入口都在第一项失败处退出。只改文
 
 ## Strata 本地实测
 
-先由部署侧启动对应模型。下列示例使用预置的本机服务，端口和实例名应与健康检查一致。卷、别名库及向量目录按[地理隔离](narthex/GEOGRAPHY.zh-CN.md)配置。使用独立输出路径，禁止覆盖已有结果。
+先由部署侧启动对应模型。下列示例使用预置的本机服务，端口和实例名应与健康检查一致。按[地理隔离](narthex/GEOGRAPHY.zh-CN.md)、[名称索引](narthex/ALIGNMENT.zh-CN.md)和[向量手册](narthex/VECTORS.zh-CN.md)准备卷及索引。使用独立输出路径，禁止覆盖已有结果。
 
 ```powershell
 $env:KIWIX_LOCAL_ENGINE = 'strata'
