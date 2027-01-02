@@ -116,6 +116,8 @@ if __name__ == "__main__":
         suites.append("acceptance410")
     if (ROOT / "protocol411.json").exists():
         suites.append("acceptance411")
+    if (ROOT / "protocol412.json").exists():
+        suites.append("acceptance412")
     parser.add_argument("--suite", choices=suites, default="acceptance48")
     parser.add_argument(
         "--adaptive",
