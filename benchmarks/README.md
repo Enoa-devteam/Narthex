@@ -129,3 +129,57 @@ python -m benchmarks.manual $report "$private/review411.html"
 ```powershell
 python -m benchmarks.manual $report "$private/manual411.json" --decisions "$private/decisions411.json"
 ```
+
+## 第九套与独立附题（P4.12）
+
+[验收报告](../docs/narthex/ACCEPTANCE-P4.12.zh-CN.md)分列首测、历史回放和附题。沿用第八套的双卷、E5、名称索引和独立输出约定。以下命令在准备好的 Windows Python 环境、项目根目录运行。先启动并确认本机推理实例。将 `$atlas` 设为地理卷目录，`$data` 为化学卷目录，`$private` 为新建的私有输出目录。`$vectors` 指向已构建的地理向量目录，`$aliases` 指向别名 SQLite 文件。下例使用本次回放的模型 ID 和端口，运行前确认实例上下文为 131072。
+
+```powershell
+$env:KIWIX_LOCAL_ENGINE = "strata"
+$env:KIWIX_LOCAL_PORT = "8081"
+$env:KIWIX_LOCAL_MODEL = "qwen4-35b-a3b-compact"
+$env:KIWIX_LOCAL_TEMPERATURE = "0.1"
+$env:KIWIX_LOCAL_REASONING = "none"
+$env:KIWIX_LOCAL_TIMEOUT = "120"
+$env:KIWIX_VECTOR_DIR = (Resolve-Path $vectors -ErrorAction Stop).Path
+$env:KIWIX_ALIAS_DB = (Resolve-Path $aliases -ErrorAction Stop).Path
+$env:KIWIX_VECTOR_POLICY = "always"
+python -m benchmarks.bank --data $data --geography $atlas
+if ($LASTEXITCODE) { throw "bank" }
+python -m benchmarks.uniqueness $atlas --suite acceptance412
+if ($LASTEXITCODE) { throw "review source sets and competing readings" }
+$tree = git write-tree
+$report = "$private/acceptance412.json"
+python -m zim_pro.evaluate --suite acceptance412 --mode real --revision "tree-$tree" --data $atlas --cache resident --passages --gpu --output $report
+python -m benchmarks.review $report "$private/checks412.json"
+python -m benchmarks.rebind $report $atlas "$private/bindings412.json"
+python -m benchmarks.challenge $atlas "$private/extra412.json" --revision "tree-$tree"
+python -m benchmarks.manual $report "$private/review412.html"
+```
+
+预检对同一参考页的同字段、同单位检查已解析值和限定词。多个不同读数须复查。无法解析的单元格仍需打开原文。这项检查不能证明题库完备。附题与百题分开，X001 要求两条有出处的候选和澄清，X002 和 X003 要求两种行政口径分别匹配出处、单位和读数。每题三轮，不回填正题分数。
+
+### 双人评阅
+
+两位评阅人分别打开空白复核页，各自完成所有回答及主张判定，使用不同姓名并独立导出为 left.json 和 right.json。不得把测试记录当成人工结果。下列命令比较回答、主张、未引事实数和特殊裁定，保留原分母和两份独立成绩。
+
+```powershell
+python -m benchmarks.adjudication $report "$private/left.json" "$private/right.json" "$private/comparison.json"
+```
+
+有分歧时命令返回非零，comparison.json 的 final 为空。第三位裁定人逐一核对 disputes，填写 resolution.json。复制 comparison.json 中的 fingerprint 和 pair_id，choices 的键为从 1 开始的回放行号，必须覆盖所有分歧且不得多填。下例仅示意第 7 行有争议时的格式。
+
+```json
+{
+  "fingerprint": "<回放摘要>",
+  "pair_id": "<两份评阅记录按顺序计算的摘要>",
+  "reviewer": "<裁定人>",
+  "choices": {"7": {"side": "left", "reason": "右侧记录漏算了未引用的事实"}}
+}
+```
+
+```powershell
+python -m benchmarks.adjudication $report "$private/left.json" "$private/right.json" "$private/joint.json" --resolution "$private/resolution.json"
+```
+
+保留两份原始文件及顺序。裁定可以选择 left 或 right，需记录原因。若两方都应修正，请保留旧版，独立更正后重新生成比较结果。姓名检查只排除明显重复，人员身份和独立性由评阅组织者确认。
