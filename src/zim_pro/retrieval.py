@@ -226,7 +226,9 @@ def parse_plan(reply: str, book_ids: set[str], question: str = "") -> Plan:
     section = "queries"
     for raw in text.splitlines():
         line = raw.strip()
-        header = re.match(r"^(queries|keywords|books|intent)\s*[:：-]?\s*(.*)$", line, flags=re.I)
+        header = re.match(
+            r"^(queries|keywords|books|intent(?=\s*[:：]))\s*[:：-]?\s*(.*)$", line, flags=re.I
+        )
         if header:
             section, line = header.group(1).lower(), header.group(2)
         if section == "intent" or not line or line.endswith(":"):
@@ -284,12 +286,12 @@ async def plan(
         return Plan()
     listing = catalog(books) if len(books) > 1 else ""
     asked = f"{question}\n\nBooks in the library:\n{listing}" if listing else question
+    local = getattr(provider, "local", None) is not None
+    prompt = PLAN_PROMPT
+    if local:
+        prompt = prompt.replace("QUERIES:\n", spans.HEADER + "\nQUERIES:\n", 1) + spans.PROMPT
     messages = [
-        {
-            "role": "system",
-            "content": PLAN_PROMPT
-            + (spans.PROMPT if getattr(provider, "local", None) is not None else ""),
-        },
+        {"role": "system", "content": prompt},
         *history,
         {"role": "user", "content": asked},
     ]
@@ -307,7 +309,7 @@ async def plan(
     parsed = parse_plan(
         reply,
         {b["id"] for b in books},
-        question if getattr(provider, "local", None) is not None else "",
+        question if local else "",
     )
     if not parsed.queries:
         if re.fullmatch(r"\W*none\W*", split_reasoning(reply)[1] or reply, flags=re.I):

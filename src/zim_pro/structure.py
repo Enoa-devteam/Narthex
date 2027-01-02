@@ -5,10 +5,11 @@ import re
 
 from .intent import EXCLUSION, RESUME
 
+HEADER = 'INTENT: {"subject":"","field":"","relation":"","clues":[],"conditions":[]}'
+
 PROMPT = """
-After BOOKS append one line (omit for NONE):
-INTENT: {"subject":"","field":"","relation":"","clues":[],"conditions":[]}
-Copy exact short spans of the latest question in the original language. Subject is the
+- Fill INTENT as a single JSON line. Copy short verbatim spans of the latest question.
+Use the original language, even for English searches. Subject is the
 explicit name or alias (empty if unknown), field the requested attribute, relation the
 requested connection, clues up to three descriptive phrases, conditions up to three
 constraints including exclusions. Use empty strings or arrays when absent. No answers.
@@ -16,11 +17,7 @@ constraints including exclusions. Use empty strings or arrays when absent. No an
 
 
 def extract(reply, question):
-    lines = [
-        line.partition(":")[2]
-        for line in reply.splitlines()
-        if line.strip().upper().startswith("INTENT:")
-    ]
+    lines = re.findall(r"^[ \t]*INTENT[ \t]*[:：][ \t]*(.*)$", reply, re.I | re.M)
     if len(lines) != 1 or len(lines[0]) > 1024 or not question:
         return {}
     try:
@@ -43,8 +40,10 @@ def extract(reply, question):
                 return {}
             if not span:
                 continue
-            if len(span) > 64 or not span.isprintable() or span not in question:
+            if len(span) > 64 or not span.isprintable():
                 return {}
+            if span not in question:
+                continue  # Reject paraphrases independently of valid literal spans.
             if key == "conditions" or any(span in part for part in positive):
                 valid.append(span)
         if valid:
