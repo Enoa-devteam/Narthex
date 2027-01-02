@@ -68,3 +68,37 @@ async def test_local_rerank(monkeypatch):
     assert trace.data["rerank"]["result"] == "verified"
     assert len(trace.data["rerank"]["spatial"]["links"]) == 2
     assert row["excerpt"].startswith(lead)
+
+
+def test_a_single_correct_clause_cannot_replace_two():
+    from zim_pro.clues import consistent
+    from zim_pro.entities import STOP
+
+    q = "记得是位于日本和中国之间、连接黑海和地中海的海峡。"
+    body = (
+        "Example is a strait between Japan and China. "
+        "It connects the Black Sea and the Mediterranean Sea."
+    )
+    a = dict(link, subject="Example", objects=["Japan", "China"], qualifiers=[])
+    b = dict(a, relation="connects", objects=["Black Sea", "Mediterranean Sea"])
+    assert consistent(q, body, STOP)
+    assert spatial.verify([a, b], "Example", body, body, q)
+    assert not spatial.verify([a], "Example", body, body, q)
+    for bad in [
+        body.replace("It", "Another channel"),
+        body.replace("Japan", "Turkey"),
+        body.replace("Black Sea", "Atlantic Ocean"),
+    ]:
+        assert not consistent(q, bad, STOP)
+        assert not spatial.verify([a, b], "Example", bad, bad, q)
+    assert not consistent(q.replace("和中国", "和未知岛"), body, STOP)
+
+
+def test_region_direction_binding():
+    from zim_pro.clues import consistent
+    from zim_pro.entities import STOP
+
+    q = "记得是中国西北部分隔Alpha和Beta的半岛。"
+    body = "Example is a peninsula in northwestern China. It separates Alpha from Beta."
+    assert consistent(q, body, STOP)
+    assert not consistent(q, body.replace("northwestern", "northeastern"), STOP)

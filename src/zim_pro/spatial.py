@@ -16,6 +16,7 @@ Use exact continuous text from the quoted evidence for every span. Use the actua
 connecting verb (between, separating, separates, connecting, connects) and its two
 objects in source order. For 'north of X' use relation 'of', direction 'north',
 objects ["X"]. Include other constraints like the region in qualifiers, or [].
+Use the same subject if the immediately following sentence starts with It.
 Return one to three links in the same JSON object as id and quote. No reasoning.
 """
 
@@ -68,14 +69,19 @@ def spans(link, title, quote):
     if not start or not match or start.end() >= match.start():
         return
     prefix = quote[start.end() : match.start()]
-    # Do not assign a neighbour's predicate or a later sentence to the head.
-    if re.search(r"[;.!?]|\b(?:not|never|but|while|whereas|which)\b", prefix, re.I):
+    prefix = re.sub(r"\([^()]{1,140}\)", " ", prefix)
+    # Allow only the immediately following "It connects/separates ...".
+    if verb in ("connects", "separates") and prefix.endswith(". It "):
+        prefix = prefix[:-5]
+    if re.search(
+        r"[;.!?]|\b(?:not|never|but|while|whereas|which|where|near|beside)\b", prefix, re.I
+    ):
         return
     if not re.match(r"\s+(?:is|are|lies|stands|sits|runs)\b", prefix):
         return
     if len(re.findall(r"\b(?:is|are|lies|stands|sits|runs)\b", prefix, re.I)) != 1:
         return
-    end = re.search(r"[;.!?]", quote)
+    end = re.search(r"[;.!?]", re.sub(r"\([^()]{1,140}\)", lambda m: " " * len(m[0]), quote))
     clause = quote[: end.start()] if end else quote
     if any(c not in clause for c in conditions):
         return
@@ -88,7 +94,7 @@ def spans(link, title, quote):
     )
 
 
-def verify(links, title, proof, evidence):
+def verify(links, title, proof, evidence, question=""):
     if (
         not isinstance(links, list)
         or not 1 <= len(links) <= 3
@@ -98,4 +104,19 @@ def verify(links, title, proof, evidence):
         return
     result = [spans(link, title, proof) for link in links]
     if all(result) and len({r["relation"] for r in result}) == len(result):
+        # A correct subset cannot justify promoting a compound relation.
+        for trigger, verbs in (
+            (r"\bbetween\b|之[间間]", {"between"}),
+            (r"\bconnect(?:ing|s)\b|[连連]接", {"connecting", "connects"}),
+            (r"\bseparat(?:ing|es)\b|分隔", {"separating", "separates"}),
+        ):
+            if re.search(trigger, question, re.I) and not any(
+                x["relation"] in verbs for x in links
+            ):
+                return
+        for point in ("north", "south", "east", "west"):
+            if re.search(rf"\b{point} of\b", question, re.I) and not any(
+                x["direction"] == point for x in links
+            ):
+                return
         return dict(start=evidence.index(proof), links=result)

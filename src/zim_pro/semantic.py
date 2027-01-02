@@ -87,7 +87,7 @@ async def reorder(provider, model, question, items, trace):
     ):
         return
     if structured:
-        result = spatial.verify(obj["links"], fact["subject"], proof, fact["quote"])
+        result = spatial.verify(obj["links"], fact["subject"], proof, fact["quote"], question)
         if not result:
             detail["result"] = "rejected_links"
             return
