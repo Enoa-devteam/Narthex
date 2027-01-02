@@ -78,3 +78,12 @@ def test_english_endpoint_groups():
     assert not consistent(
         q, "Example is a mountain pass near a pass connecting East Valley with Lake Delta.", STOP
     )
+
+
+def test_feature_class_does_not_request_an_extra_measurement():
+    from zim_pro.intent import requested_fields
+
+    clue = "I recall a mountainous area in a national park. "
+    assert requested_fields(clue + "Give its elevation.") == ["elevation"]
+    assert set(requested_fields(clue + "Give its elevation and area.")) == {"area", "elevation"}
+    assert requested_fields("Give the urban area in this district.") == ["area"]
