@@ -35,6 +35,9 @@ For the web app with hot reload, run `npm run dev` in `web/` alongside the serve
 
 Use a disposable library for development. Builds and downloads write into `KIWIX_DATA_DIR`.
 
+See the [documentation map](docs/README.md) and [verification guide](docs/verification.md).
+Run `python scripts/check_docs.py` after updating navigation or project state.
+
 ## Before opening a pull request
 
 Run the same checks as CI.
