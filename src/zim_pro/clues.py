@@ -3,6 +3,7 @@
 import re
 
 from .intent import NAMES
+from .landforms import alternate, grouped_predicates, landform
 from .relations import related
 from .waterways import linked_names, translated_relation
 
@@ -314,8 +315,12 @@ def consistent(question, quote, stop):
     if REQUEST_DESCRIPTION.search(question) and not related(question, quote):
         return False
     if REQUEST_DESCRIPTION.search(question):
-        if not linked_names(question, quote):
+        compound = grouped_predicates(question, quote)
+        if compound is False or (compound is None and not linked_names(question, quote)):
             return False
+        relation = landform(question, quote)
+        if relation is not None:
+            return relation
         relation = translated_relation(question, quote)
         if relation is not None:
             return relation
@@ -337,6 +342,12 @@ def consistent(question, quote, stop):
             ):
                 return False
     wanted = cues(question) - stop
+    if REQUEST_DESCRIPTION.search(question):
+        alias = alternate(question, quote)
+        if alias is False:
+            return False
+        if alias:
+            wanted.discard("named")
     evidence = cues(quote)
     common = wanted & evidence
     # Geographic superlatives and ordinal ranks are constraints, not loose keywords.
