@@ -48,7 +48,8 @@ const $ = id => document.getElementById(id);
 const data = JSON.parse($("replay").textContent);
 const items = data.items;
 const labels = {"":"待审",pass:"通过",fail:"不通过"};
-let decisions = items.map(x=>({answer:"",uncited:0,claims:x.claims.map(()=>""),note:""}));
+const rulings={"":"普通判定",refusal:"合理拒答",clarification:"合理澄清",defect:"题目或参考答案有缺陷"};
+let decisions = items.map(x=>({answer:"",ruling:"",uncited:0,claims:x.claims.map(()=>""),note:""}));
 let pos=0, dirty=false;
 function node(parent, tag, text) {
   const el = document.createElement(tag);
@@ -56,7 +57,7 @@ function node(parent, tag, text) {
   parent.append(el);
   return el;
 }
-const complete = x => Number.isSafeInteger(x.uncited) && x.uncited>=0 && x.answer && x.claims.every(Boolean);
+const complete = x => Number.isSafeInteger(x.uncited) && x.uncited>=0 && x.answer && (!x.ruling || x.note.trim()) && x.claims.every(Boolean);
 const label = i => items[i].case+" · 第 "+(i%3+1)+" 轮";
 function update(){
   const done = decisions.filter(complete).length;
@@ -64,11 +65,11 @@ function update(){
   $("count").textContent = done+" / "+items.length;
   decisions.forEach((x,i)=>$("jump").options[i].textContent = label(i)+(complete(x)?" ✓":""));
 }
-function select(parent, title, owner, key){
+function select(parent, title, owner, key, options=labels){
   const line=node(parent,"label",title);
   line.className="row";
   const input=node(line,"select","");
-  for (const [k,v] of Object.entries(labels)) input.add(new Option(v,k));
+  for (const [k,v] of Object.entries(options)) input.add(new Option(v,k));
   input.value=owner[key];
   input.onchange=()=>{owner[key]=input.value;dirty=true;update()};
 }
@@ -81,6 +82,14 @@ function show(i){
   $("question").textContent=item.question;
   $("answer").textContent=item.answer||"（没有回答）";
   $("facts").replaceChildren();
+  const ref=node($("facts"),"details","");
+  node(ref,"summary","查看冻结参考值和类别");
+  node(ref,"p",item.category+" · "+JSON.stringify(item.references));
+  for(const c of item.choices || []){
+    const choice=node($("facts"),"details","");
+    node(choice,"summary","查看候选 ["+c.n+"] "+c.title);
+    node(choice,"p",c.body);
+  }
   item.claims.forEach((c,k)=>{
     const card=node($("facts"),"article","");
     const f=c.fact;
@@ -94,6 +103,7 @@ function show(i){
   });
   $("overall").replaceChildren();
   select($("overall"),"本轮回答是否完整、准确且无额外错误？",d,"answer");
+  select($("overall"),"特殊裁定需填写备注。题目缺陷保留在分母中。",d,"ruling",rulings);
   $("uncited").value=d.uncited;
   $("note").value=d.note;
   update();
@@ -116,7 +126,7 @@ $("uncited").oninput=e=>{
   decisions[pos].uncited=Number.isSafeInteger(value)&&value>=0 ? value : null;
   dirty=true;update();
 };
-$("note").oninput=e=>{decisions[pos].note=e.target.value;dirty=true};
+$("note").oninput=e=>{decisions[pos].note=e.target.value;dirty=true;update()};
 $("reviewer").oninput=()=>{dirty=true};
 $("save").onclick=()=>{
   const packet={fingerprint:data.fingerprint,reviewer:$("reviewer").value.trim(),decisions};
@@ -136,9 +146,9 @@ $("load").onchange=async e=>{
     const x=JSON.parse(await file.text());
     if(x.fingerprint!==data.fingerprint||typeof x.reviewer!=="string"||!Array.isArray(x.decisions)||
        x.decisions.length!==items.length||x.decisions.some((d,i)=>
-        !(d.uncited===null||(Number.isSafeInteger(d.uncited)&&d.uncited>=0))||typeof d.note!=="string"||!Array.isArray(d.claims)||d.claims.length!==items[i].claims.length||
+        !Object.hasOwn(rulings,d.ruling??"")||!(d.uncited===null||(Number.isSafeInteger(d.uncited)&&d.uncited>=0))||typeof d.note!=="string"||!Array.isArray(d.claims)||d.claims.length!==items[i].claims.length||
         ![d.answer,...d.claims].every(v=>typeof v==="string"&&Object.hasOwn(labels,v))))throw Error();
-    decisions=x.decisions;
+    decisions=x.decisions.map(d=>({ruling:"",...d}));
     $("reviewer").value=x.reviewer;
     dirty=false;
     show(0);

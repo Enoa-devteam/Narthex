@@ -98,6 +98,20 @@ def validate410(cases, conflicts):
     _validate_frozen(cases, conflicts, old, FROZEN410)
 
 
+FROZEN411 = "fd19cdace7346d0b3885143015ecad8256850c7e0ac69974a4f6fe2160e64427"
+PROTOCOL411 = "c726c8c65f4c70aa4b87af118f7909e86e8901aeb47387b3b90439bdd8aed360"
+
+
+def validate411(cases, conflicts):
+    protocol_for("acceptance411")
+    old = [
+        c
+        for suffix in ("", "45", "46", "47", "48", "49", "410")
+        for c in load("acceptance" + suffix)
+    ]
+    _validate_frozen(cases, conflicts, old, FROZEN411)
+
+
 def validate49(cases, conflicts):
     protocol_for("acceptance49")
     old = [c for suffix in ("", "45", "46", "47", "48") for c in load("acceptance" + suffix)]
@@ -105,7 +119,12 @@ def validate49(cases, conflicts):
 
 
 def protocol_for(suite):
-    digests = {"acceptance48": PROTOCOL48, "acceptance49": PROTOCOL49, "acceptance410": PROTOCOL410}
+    digests = {
+        "acceptance48": PROTOCOL48,
+        "acceptance49": PROTOCOL49,
+        "acceptance410": PROTOCOL410,
+        "acceptance411": PROTOCOL411,
+    }
     if suite not in digests:
         return PROTOCOL
     expected = digests[suite]
@@ -140,6 +159,7 @@ def replay_conflicts(suite, cases):
         "acceptance48": ("conflicts48", validate48),
         "acceptance49": ("conflicts49", validate49),
         "acceptance410": ("conflicts410", validate410),
+        "acceptance411": ("conflicts411", validate411),
         "acceptance47": ("conflicts47", validate47),
     }[suite]
     ledger = load(source)
@@ -211,9 +231,10 @@ def verify(directory, *, geography=False):
         + load("conflicts48")
         + load("conflicts49")
         + load("conflicts410")
+        + load("conflicts411")
     }
     for row in (
-        load("acceptance48") + load("acceptance49") + load("acceptance410")
+        load("acceptance48") + load("acceptance49") + load("acceptance410") + load("acceptance411")
         if geography
         else (
             load("acceptance")
@@ -245,8 +266,12 @@ def verify(directory, *, geography=False):
                         "ft": r"(?:英尺|ft)",
                         "km²": r"(?:平方公里|km\s*2)",
                     }[unit]
+                    literal = re.escape(value)
+                    if "–" in value and row["id"].startswith("H"):
+                        low, high = map(re.escape, value.split("–"))
+                        literal = low + r"\s*" + pattern + r"(?:\s*\([^()]{1,35}\))?\s+to\s+" + high
                     present = re.search(
-                        r"(?<![\d,.])" + re.escape(value) + r"\s*" + pattern + r"(?![a-zA-Z0-9])",
+                        r"(?<![\d,.])" + literal + r"\s*" + pattern + r"(?![a-zA-Z0-9])",
                         unicodedata.normalize("NFKC", text),
                     )
                 elif key == "number" or key == "neutrons":
@@ -272,10 +297,11 @@ if __name__ == "__main__":
     validate48(load("acceptance48"), load("conflicts48"))
     validate49(load("acceptance49"), load("conflicts49"))
     validate410(load("acceptance410"), load("conflicts410"))
+    validate411(load("acceptance411"), load("conflicts411"))
     if args.geography:
         verify(args.geography, geography=True)
         print("Geography references and units verified")
-    print("Seven regression and seven 100-case banks validated")
+    print("Seven regression and eight 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")
