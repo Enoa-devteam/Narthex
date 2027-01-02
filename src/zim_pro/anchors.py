@@ -12,7 +12,7 @@ def destinations(sources, entries, verdict):
     for entry in entries:
         fragments = {f["fragment_id"]: f for f in entry["fragments"]}
         points = []
-        for claim in verdict.get("claims", []):
+        for claim in verdict.get("claims", []) + verdict.get("choices", []):
             if claim["n"] != entry["n"] or claim["source_id"] != entry["source_id"]:
                 continue
             f = fragments.get(claim["fragment_id"])
@@ -25,7 +25,7 @@ def destinations(sources, entries, verdict):
         elif len(points) > 1:
             # P3 stored the sentences but no occurrence list. A translated table
             # can list the same attributes in a different order to the answer.
-            by_id = {c["fragment_id"]: c for c in verdict["claims"]}
+            by_id = {c["fragment_id"]: c for c in verdict["claims"] + verdict.get("choices", [])}
 
             def line_number(p, by_id=by_id, entry=entry):
                 field = by_id[p["fragment"]]["property"]

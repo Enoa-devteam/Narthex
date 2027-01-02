@@ -150,7 +150,7 @@ def render(question, result, policy):
     lines = []
     if policy.missing:
         lines.append(policy.notice())
-    if status in NOTICES:
+    if status in NOTICES and not result.get("clarification"):
         lines.append(NOTICES[status][0 if zh else 1])
     if result.get("search") == "incomplete" and status != "incomplete":
         lines.append(NOTICES["incomplete"][0 if zh else 1])
