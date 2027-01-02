@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 MODEL = "model_qint8_avx512_vnni.onnx"
 WEIGHTS = "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88"
 TOKENIZER = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
-VERSION = "e5-small-v1-48"
+VERSION = "e5-small-v2-48"
 DIM = 384
 
 
@@ -60,13 +60,24 @@ def entries(archive):
         item = entry.get_item()
         if not item.mimetype.startswith("text/html") or not entry.title:
             continue
+        if entry.title.casefold().startswith(
+            ("category:", "分类:", "分類:", "template:", "模板:", "file:", "文件:", "檔案:")
+        ):
+            continue
         tree = LexborHTMLParser(bytes(item.content))
+        if any(
+            (m.attributes.get("http-equiv") or "").strip().casefold() == "refresh"
+            for m in tree.css("meta[http-equiv]")
+        ):
+            continue
         lead = ""
         for p in tree.css("p")[:8]:
             text = " ".join(p.text(separator=" ", strip=True).split())
             if len(text) >= 24:
                 lead = text[:460]
                 break
+        if not lead:
+            continue
         yield entry.path, entry.title, "passage: " + entry.title[:120] + " " + lead
 
 

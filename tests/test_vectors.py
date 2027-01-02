@@ -48,3 +48,42 @@ async def test_cancellation(monkeypatch, tmp_path):
     assert not c
     await vectors.supplement(None, [], "q", c, None, None)
     assert not c
+
+
+def test_vector_entries_exclude_navigation():
+    from types import SimpleNamespace
+
+    def article(title, html):
+        item = SimpleNamespace(mimetype="text/html", content=html.encode())
+        return SimpleNamespace(path=title, title=title, is_redirect=False, get_item=lambda: item)
+
+    paragraph = "<p>This is a long enough paragraph to be indexed.</p>"
+    pages = [
+        SimpleNamespace(is_redirect=True),
+        article("Alias", '<meta http-equiv=" REFRESH " content="0;url=/target">' + paragraph),
+        article("Category:Region", paragraph),
+        article("分類:地區", paragraph),
+        article("Short", "<p>see also</p>"),
+        article("Target", '<meta http-equiv="content-type"><p>stub</p>' + paragraph),
+    ]
+    archive = SimpleNamespace(all_entry_count=len(pages), _get_entry_by_id=pages.__getitem__)
+    assert list(vectors.entries(archive)) == [
+        ("Target", "Target", "passage: Target This is a long enough paragraph to be indexed.")
+    ]
+
+
+def test_reject_stale_index(tmp_path):
+    import json
+
+    np = pytest.importorskip("numpy")
+    path = tmp_path / "old.npz"
+    meta = dict(
+        uuid="abc", encoder=vectors.WEIGHTS, version="e5-small-v1-48", pages=[["page", "title"]]
+    )
+    np.savez(
+        path,
+        meta=np.frombuffer(json.dumps(meta).encode(), dtype=np.uint8),
+        matrix=np.ones((1, vectors.DIM), dtype=np.float32),
+    )
+    with pytest.raises(ValueError, match="Incompatible"):
+        vectors.load_index(path, 0, "abc")
