@@ -23,3 +23,27 @@ python -m pytest tests/test_bank.py -q
 - scope 限制检索范围，sources 是预先核对的书库和规范路径。fields 为必答字段，language 约束回答语言。等义表达允许人工判定，附加错误使整题失败。双语需要两库均有可打开的直接支持。无依据须明确说明缺证，不猜日期。冲突须正确标明每一方并披露分歧。
 - 每题独立启动应用，第一次记 app_cold，随后同一进程两次 warm。每次开新会话，不传历史。另记模型和系统缓存状态，禁止把应用首次请求当作整机冷启动。记录模型实例、采样参数、运行版本、快照、资源与异常。
 - 每题取三次最差表现。未完成、超时和错误保留在分母中。可答 85 题单列、双语 15 题单列、缺证 10 题和模拟冲突 5 题分别统计。检索命中、字段匹配、引用可达只作诊断。经人工逐项核查原文与额外主张后才能报告事实通过率。
+
+## P4.7 独立验收和人工复核
+
+`acceptance47` 与 `conflicts47` 在功能修正前冻结。使用真实模型和 `--passages`，
+运行参数沿用 [评测说明](../docs/narthex/EVALUATION.zh-CN.md)。不要提交生成的日志、页面或复核记录。
+在仓库根目录下，将 `$report` 设为实际回放文件，`$private` 指向私有输出目录。
+
+```powershell
+python -m benchmarks.review $report "$private/checks.json"
+python -m benchmarks.rebind $report $data "$private/bindings.json"
+python -m benchmarks.manual $report "$private/review.html"
+```
+
+请独立复核人用本地浏览器打开页面，逐轮核实题意、书卷、主体、数值、单位、限定条件和额外事实。
+页面显示实际输入和定位信息，必要时应对照相应版本原卷。无引文的额外事实按条登记，计入失败分母。
+回答和每条主张分别判定，可导出进度后继续导入。浏览器不持久保存数据。
+导出的 JSON 仅包含复核人、判断、备注和回放摘要。填写姓名用于记录复核责任，不提供身份认证。
+
+```powershell
+python -m benchmarks.manual $report "$private/reviewed.json" --decisions "$private/decisions.json"
+```
+
+评分器要求记录与本轮输入一致、复核人非空、所有判断完整。每题三轮均通过才算成功。
+未完成的复核不产生正式成绩。所有输出文件都需使用新路径。
