@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 
 from .entities import profile_records
-from .geography import measurement
+from .geography import measurements
 from .library.reader import clean_tree
 from .measurements import TEMPERATURES, readings
 from .records import entries
@@ -244,8 +244,8 @@ def table_records(table, number, section, subject):
                 and cells[1][1] == "th"
                 and label == first
             ):
-                if geo := measurement(first, value, subject, where):
-                    yield geo
+                if geo := measurements(first, value, subject, where):
+                    yield from geo
                     continue
             time = TIME.search(dated or label)
             parts = [s.strip() for s in re.split("[·•]", label)]

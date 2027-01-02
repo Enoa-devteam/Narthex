@@ -1,6 +1,7 @@
 """Measurements in a single subject's geographic infobox."""
 
 import re
+from fractions import Fraction
 
 LABELS = {
     "elevation": r"海拔|Elevation",
@@ -35,34 +36,90 @@ AREA = {
 }
 UNIT = r"(?:(?:km|mi|m)\s*[²2]|sq mi|[A-Za-z一-龥]+)"
 READING = re.compile(
-    rf"({NUMBER})\s*({UNIT})"
-    rf"(?:\s*[(（]\s*{NUMBER}\s*({UNIT})\s*[)）])?"
+    rf"(?P<value>{NUMBER})(?:\s*(?:–|—|to|至)\s*(?P<end>{NUMBER}))?\s*(?P<unit>{UNIT})"
+    rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})\s*[)）])"
+    rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"
     r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\))?"
 )
+FACTORS = {
+    "m": 1,
+    "ft": Fraction("0.3048"),
+    "km": 1000,
+    "m²": 1,
+    "km²": 1000000,
+    "sq mi": Fraction("1609.344") ** 2,
+}
+REGION = re.compile(r"(?:,\s*|\s+)([A-Z][a-zA-Z -]{1,48}|[一-龥]{2,16})[:：]\s*")
 
 
-def measurement(label, raw, subject, where):
-    key = next((k for k, p in LABELS.items() if re.fullmatch(p, label, re.I)), None)
-    match = READING.fullmatch(raw)
-    if not key or not match:
+def amount(s):
+    return Fraction(s.replace(",", "").replace("−", "-"))
+
+
+def parse(key, part):
+    m = READING.fullmatch(part)
+    if not m:
         return
     units = AREA if key == "area" else LENGTH
-    unit = units.get(match[2].replace(" ", ""))
-    secondary = units.get(match[3].replace(" ", "")) if match[3] else None
-    if not unit or (match[3] and (not secondary or secondary == unit)):
+    unit = units.get(m["unit"].replace(" ", ""))
+    value = m["value"]
+    start = amount(value)
+    if not unit or (key != "elevation" and start < 0):
         return
-    if key != "elevation" and match[1].startswith(("-", "−")):
-        return
-    return dict(
-        subject=subject,
-        property=key,
-        label=label,
-        raw=raw,
-        original=raw,
-        value=match[1],
-        unit=unit,
-        qualifier="",
-        when="",
-        locator=where,
-        quote=f"{label} | {raw}",
-    )
+    other = m["other"] or m["parallel"]
+    if m["end"]:
+        if other or amount(m["end"]) <= start:
+            return
+        value = part[: m.end("end")]
+    if other:
+        scale = units.get((m["scale"] or m["parallel_scale"]).replace(" ", ""))
+        if not scale or scale == unit:
+            return
+        # Allow rounding to the displayed precision or half a percent on large values.
+        expected = start * FACTORS[unit] / FACTORS[scale]
+        tolerance = max(Fraction(1, 2 * 10 ** len(other.partition(".")[2])), abs(expected) / 200)
+        if abs(expected - amount(other)) > tolerance:
+            return
+    return value, unit
+
+
+def measurements(label, raw, subject, where):
+    key = next((k for k, p in LABELS.items() if re.fullmatch(p, label, re.I)), None)
+    if not key or len(raw) >= 360:
+        return []
+    parts = REGION.split(raw)
+    names = parts[1::2]
+    if names and (
+        key != "area"
+        or len(names) < 2
+        or len(names) > 4
+        or len(set(s.casefold() for s in names)) != len(names)
+    ):
+        return []
+    records = []
+    for name, fragment in zip(["", *names], parts[::2], strict=True):
+        result = parse(key, fragment)
+        if not result:
+            return []
+        value, unit = result
+        start = raw.find(name + ":") if name else 0
+        if start < 0:
+            start = raw.find(name + "：")
+        snippet = raw[start : raw.index(fragment, start) + len(fragment)]
+        records.append(
+            dict(
+                subject=subject,
+                property=key,
+                label=label,
+                raw=raw,
+                original=raw,
+                value=value,
+                unit=unit,
+                qualifier=name,
+                when="",
+                locator=where,
+                partitions=names,
+                quote=f"{label} | {snippet}",
+            )
+        )
+    return records
