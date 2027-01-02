@@ -101,3 +101,11 @@ def test_rank_and_named_subject():
     assert not identity_evidence(
         q, dict(qualifier="lead", subject="Other", quote="Other and Alpha Blue both have units.")
     )
+
+
+def test_place_mentioned_in_definition_is_not_the_subject():
+    from zim_pro.clues import consistent
+
+    q = "记得是岛屿和半岛之间的海湾。"
+    assert not consistent(q, "Example is a peninsula between an island and a bay.", set())
+    assert consistent(q, "Example is a bay between an island and a peninsula.", set())

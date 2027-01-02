@@ -218,11 +218,65 @@ def cues(text):
     return output
 
 
+FEATURES = {
+    "bay",
+    "peninsula",
+    "lake",
+    "island",
+    "archipelago",
+    "mountain",
+    "river",
+    "volcano",
+    "reservoir",
+    "desert",
+    "glacier",
+    "plateau",
+    "continent",
+    "strait",
+    "valley",
+    "basin",
+}
+FEATURE_END = re.compile(
+    "("
+    + "|".join(
+        sorted(
+            (re.escape(k) for k, v in WORDS.items() if v in FEATURES and not k.isascii()),
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")(?=[，。！？；]|$)"
+)
+
+
+def feature_matches(question, quote):
+    """For a named feature type, require its definition, not a nearby place mention."""
+    if not REQUEST_DESCRIPTION.search(question):
+        return True
+    target = FEATURE_END.search(question)
+    if not target:
+        return True
+    # Cross-language place descriptions need a class in the defining clause.
+    definition = re.search(r"\b(?:is|are)\s+(?:an?|the)\s+([^,;.]{1,100})", quote, re.I)
+    if not definition:
+        return True
+    head = re.split(
+        r"\b(?:of|in|on|between|near|lying|located|situated|with)\b",
+        definition[1],
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    kinds = cues(head) & FEATURES
+    return not kinds or WORDS[target[1]] in kinds
+
+
 def consistent(question, quote, stop):
     """Require several distinct matches in a single source and reject incompatible cues."""
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", question, re.I):
         return False
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
+        return False
+    if not feature_matches(question, quote):
         return False
     parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
     if parent and not re.search(
