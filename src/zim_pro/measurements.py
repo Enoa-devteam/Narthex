@@ -56,6 +56,10 @@ def readings(label, raw, property_name, subject, where, when):
 
 
 def condition_matches(question, fact):
+    from .table_scope import scope_matches
+
+    if not scope_matches(question, fact):
+        return False
     if fact["property"] == "elevation":
         datums = re.findall(
             r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)", question, re.I
@@ -75,7 +79,9 @@ def condition_matches(question, fact):
             r"\b(?:in|within|section|region|sector)\b|分区|分區|局部", question, re.I
         ):
             return False
-        return len(selected) <= 1 and fact["qualifier"] == next(iter(selected), "")
+        return len(selected) <= 1 and fact["qualifier"].removeprefix(
+            fact.get("scope", "") + " / "
+        ) == next(iter(selected), "")
     if fact["property"] == "density" and fact.get("unit") not in {
         "g/cm³",
         "g/cm3",

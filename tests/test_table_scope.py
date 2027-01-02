@@ -1,0 +1,45 @@
+from zim_pro.anchors import highlight
+from zim_pro.fields import enrich
+from zim_pro.library.reader import Article
+from zim_pro.verification import adjudicate
+
+
+def grouped(other=""):
+    html = f"""<table class="infobox">
+    <tr><td colspan="2" class="infobox-subheader">Coastal district</td></tr>
+    <tr><th>Area</th><td>120 km²</td></tr>
+    <tr><th colspan="2">Central district</th></tr>
+    <tr><th>Area</th><td>20 km²</td></tr>{other}</table>"""
+    article = Article("Example", "Example", "text/html", html.encode())
+    p = dict(n=1, edition=dict(uuid="x"), title="Example", path="Example", excerpt="")
+    enrich(p, article)
+    return dict(p, body=p["excerpt"]), article
+
+
+def test_administrative_scope_and_locator():
+    p, a = grouped()
+    assert "Central district | Area | 20 km²" in p["body"]
+    result = adjudicate("Area of Example?", [p], "searched")
+    assert result["status"] == "conflict"
+    assert {c["qualifier"] for c in result["claims"]} == {"Coastal district", "Central district"}
+    r = adjudicate("Area of Example in the Central district?", [p], "searched")
+    assert r["status"] == "supported" and len(r["claims"]) == 1
+    c = r["claims"][0]
+    loc = next(f["locator"] for f in p["records"] if f["value"] == "20")
+    assert c["value"] == "20" and loc["row"] == 4 and loc["scope_row"] == 3
+    assert b"narthex-passage" in highlight(a, c["source_id"], c["fragment_id"])
+    assert not adjudicate("Area of Example in the Outer district?", [p], "searched")["claims"]
+
+
+def test_scope_cleared_at_layout_transition():
+    p, _ = grouped(
+        "<tr><th>X</th><th>Y</th><th>Z</th></tr>"
+        '<tr><th colspan="2">Topography</th></tr><tr><th>Elevation</th><td>20 m</td></tr>'
+    )
+    assert not any(r["property"] == "elevation" and r.get("scope") for r in p["records"])
+
+
+def test_scope_requires_sent_header():
+    p, _ = grouped()
+    p["body"] = p["body"].replace("Central district | ", "")
+    assert not adjudicate("Area of Example in the Central district?", [p], "searched")["claims"]

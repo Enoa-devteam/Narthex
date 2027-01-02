@@ -9,6 +9,7 @@ from .geography import measurements
 from .library.reader import clean_tree
 from .measurements import TEMPERATURES, readings
 from .records import entries
+from .table_scope import next_header, qualify
 from .variants import label_variants
 
 LABELS = {
@@ -183,7 +184,10 @@ def cell_facts(field, raw, name, where, when):
 def table_records(table, number, section, subject):
     headers = {}
     subjects_by_column = {}
-    for row, cells in grid(table):
+    heading = None
+    nodes = {}
+    for row, cells in grid(table, nodes):
+        heading = next_header(cells, nodes, row, heading)
         if len(cells) < 2:
             continue
         first = cells[1][0]
@@ -245,7 +249,9 @@ def table_records(table, number, section, subject):
                 and label == first
             ):
                 if geo := measurements(first, value, subject, where):
-                    yield from geo
+                    for fact in geo:
+                        fact["_heading"] = heading
+                        yield fact
                     continue
             time = TIME.search(dated or label)
             parts = [s.strip() for s in re.split("[·•]", label)]
@@ -387,6 +393,7 @@ def extract(article, *, profiles=False):
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
         return [], "article"
     # Prefer the labeled value within one source, independent of DOM order.
+    qualify(results)
     _mark_variants(article, results, captions)
     compositions = [
         atom_counts(f["value"])
@@ -439,7 +446,7 @@ def enrich(item, article):
             if (
                 r["property"] != "family"
                 and line not in lines
-                and len(line) <= (225 if r.get("variant") else 100)
+                and len(line) <= (225 if r.get("variant") or r.get("scope") else 100)
             ):
                 lines.append(line)
     if lines:
