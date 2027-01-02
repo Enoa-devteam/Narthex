@@ -71,6 +71,13 @@ def vector_flags(case, row, protocol):
     data = row.get("trace", {}).get("vectors", {})
     expected = {protocol["archives"][s]["book"] for s in case["scope"]}
     active = {b["book"] for b in data.get("books", []) if b.get("state") == "ok" and b.get("hits")}
+    if version := protocol["encoder"].get("version"):
+        if (
+            data.get("version") != version
+            or data.get("fallback")
+            or data.get("policy", "always") != protocol["retrieval"]
+        ):
+            return {"vector_scope_or_fallback"}
     if data.get("encoder") != protocol["encoder"]["onnx_sha256"] or active != expected:
         return {"vector_scope_or_fallback"}
     return set()
@@ -86,6 +93,7 @@ def aggregate(report):
         "acceptance47",
         "acceptance48",
         "acceptance49",
+        "acceptance410",
     ):
         raise ValueError("Require a matching real acceptance replay with --passages")
     cases = load(suite)
