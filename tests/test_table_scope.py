@@ -20,7 +20,8 @@ def test_administrative_scope_and_locator():
     p, a = grouped()
     assert "Central district | Area | 20 km²" in p["body"]
     result = adjudicate("Area of Example?", [p], "searched")
-    assert result["status"] == "conflict"
+    assert result["status"] == "partial"
+    assert result["scope_review"] == ["distinct"]
     assert {c["qualifier"] for c in result["claims"]} == {"Coastal district", "Central district"}
     r = adjudicate("Area of Example in the Central district?", [p], "searched")
     assert r["status"] == "supported" and len(r["claims"]) == 1

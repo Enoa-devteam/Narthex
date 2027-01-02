@@ -12,6 +12,7 @@ from .equivalence import comparable, composition_only
 from .event_dates import YEAR, attribute_years
 from .event_dates import event_year as event_year
 from .intent import NAMES, analyse, matches
+from .scope_review import all_requested, compare_area
 from .variants import clarification, selection
 
 LABELS = {
@@ -424,6 +425,8 @@ def adjudicate(question, pages, state, *, missing=()):
             key = (c["source_id"], *(c[k] for k in KEYS))
             claims.setdefault(key, c)
     claims = list(claims.values())
+    if any(c["property"] == "area" and all_requested(question, [c]) for c in claims):
+        claims = [c for c in claims if c["property"] != "area" or all_requested(question, [c])]
     values = defaultdict(list)
     covered = set()
     by_number = {p["n"]: p for p in pages}
@@ -448,8 +451,17 @@ def adjudicate(question, pages, state, *, missing=()):
     composition = any(composition_only(group) for group in values.values())
     if composition and status == "supported":
         status = "partial"
-    if any(len({comparable(c) for c in group}) > 1 for group in values.values()):
-        status = "conflict"
+    assessments = set()
+    for group in values.values():
+        review = compare_area(group)
+        if review:
+            assessments.add(review)
+            if review == "contradiction":
+                status = "conflict"
+            elif status == "supported" and not all_requested(question, group):
+                status = "partial"
+        elif len({comparable(c) for c in group}) > 1:
+            status = "conflict"
     if not claims:
         if competing and state == "searched" and not missing:
             if result := alternatives(question, pages, competing, zh):
@@ -521,5 +533,6 @@ def adjudicate(question, pages, state, *, missing=()):
         missing=sorted(gap),
         independent_sources=len({c["source_id"] for c in claims}),
         lines=lines,
+        scope_review=sorted(assessments),
         citation_order=[f for group in citations.values() for f in group.values()],
     )
