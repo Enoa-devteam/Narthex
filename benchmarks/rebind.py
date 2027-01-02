@@ -127,8 +127,9 @@ def audit(report, directory):
         "acceptance48",
         "acceptance49",
         "acceptance410",
+        "acceptance411",
     ):
-        raise ValueError("This field mapping requires acceptance45 through acceptance410")
+        raise ValueError("This field mapping requires acceptance45 through acceptance411")
     protocol = protocol_for(suite)
     review = aggregate(report)
     cases = {c["id"]: c for c in load(suite)}

@@ -45,6 +45,12 @@ def packet(report):
             dict(
                 case=row["id"],
                 question=cases[row["id"]]["question"],
+                category=cases[row["id"]]["category"],
+                references=cases[row["id"]]["fields"],
+                choices=[
+                    dict(title=c["subject"], body=sources[c["n"]]["body"], n=c["n"])
+                    for c in row.get("verification", {}).get("choices", [])
+                ],
                 answer=row.get("answer", ""),
                 claims=claims,
             )
@@ -70,6 +76,7 @@ def score(data, review):
         raise ValueError("Require the matching replay and reviewer")
     results = defaultdict(list)
     facts = Counter()
+    rulings = []
     for item, decision in zip(data["items"], review["decisions"], strict=True):
         choices = decision["claims"]
         extra = decision.get("uncited")
@@ -81,13 +88,32 @@ def score(data, review):
             or any(choice not in ("pass", "fail") for choice in [decision["answer"], *choices])
         ):
             raise ValueError("All answers and claims need explicit decisions")
+        ruling = decision.get("ruling", "")
+        if ruling not in ("", "refusal", "clarification", "defect"):
+            raise ValueError("Invalid ruling")
+        if ruling:
+            note = decision.get("note")
+            if not isinstance(note, str) or not note.strip():
+                raise ValueError("A special ruling needs a reason")
+            rulings.append(
+                dict(
+                    case=item["case"],
+                    trial=len(results[item["case"]]) + 1,
+                    ruling=ruling,
+                    note=note,
+                )
+            )
         results[item["case"]].append(
-            not extra and decision["answer"] == "pass" and "fail" not in choices
+            ruling != "defect"
+            and not extra
+            and decision["answer"] == "pass"
+            and "fail" not in choices
         )
         facts["uncited"] += extra
         facts.update(choices)
     return dict(
         reviewer=reviewer,
+        rulings=rulings,
         fingerprint=data["fingerprint"],
         revision=data["revision"],
         passed=sorted(k for k, v in results.items() if all(v)),

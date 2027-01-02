@@ -102,3 +102,30 @@ python -m benchmarks.manual $report "$private/review410.html"
 ```
 
 复查旧题时，在合入自适应检索的组合中使用 `python -m benchmarks.paired $atlas "$private/arms49.json" --suite acceptance49 --adaptive`。回归与对照均独立于首测，不能合并计分。
+
+
+## 第八套地理验收（P4.11）
+
+继续使用上一节相同的双卷、别名索引和 E5 配置，输出目录应位于仓库外或被忽略。运行前检查冻结摘要、跨卷重叠和原文，再检查英文导语。预检耗时约数分钟。
+
+```powershell
+$env:KIWIX_VECTOR_POLICY = "always"
+python -m benchmarks.bank --data $data --geography $atlas
+if ($LASTEXITCODE) { throw "bank" }
+python -m benchmarks.uniqueness $atlas
+if ($LASTEXITCODE) { throw "review candidate matches before replay" }
+$tree = git write-tree
+$report = "$private/acceptance411.json"
+python -m zim_pro.evaluate --suite acceptance411 --mode real --revision "tree-$tree" --data $atlas --cache resident --passages --gpu --output $report
+python -m benchmarks.review $report "$private/checks411.json"
+python -m benchmarks.rebind $report $atlas "$private/bindings411.json"
+python -m benchmarks.manual $report "$private/review411.html"
+```
+
+- H016 至 H019 的参考值保留两个端点，用连接号分隔。单位随区间整体核对。只命中一端、错序或遗漏证据都会失分。
+- H031 至 H060 检查英文卷非重定向 HTML。先按原始 HTML 中的 ASCII 词预筛，再核对前四个段落各自的前 480 字符。别名要求出现命名谓语，描述要求标注的线索在同一段出现，匹配路径集合须恰为参考路径。标记拆词、同义转述或未标注线索仍可能造成漏判。线索仅供审查，检索端只能收到题目和约定的馆藏范围。
+- 导出复核页后，由评阅人逐次核对答案、每条主张的出处和额外未引事实数。合理拒答、合理澄清和题目缺陷需单列原因。题目缺陷保留在分母中且不得分。合理拒答或澄清也需要独立判定，不自动改写首测。保留原记录和指纹，争议另行复核。
+
+```powershell
+python -m benchmarks.manual $report "$private/manual411.json" --decisions "$private/decisions411.json"
+```
