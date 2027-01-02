@@ -2,6 +2,8 @@
 
 import re
 
+from .clues import REQUEST_DESCRIPTION, consistent, cues
+
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
     r'[“「《"]([^”」》"\n]{2,80})[”」》"]|(?:known as|called|又名|别称为|'
@@ -45,17 +47,24 @@ def profile_records(node, title, section, table, paragraph, text):
 
     if node.tag == "p" and paragraph < 4:
         intro = text(node)[:480]
-        if len(intro) >= 40 and intro.casefold().startswith(title.casefold()):
-            # Avoid importing negation from unrelated sentences into a naming statement.
-            first = re.split(r"(?<=[。!?])|(?<=\.)\s+", intro, maxsplit=1)[0]
-            if first != intro and re.search(
-                r"Latin|known as|called|systematic|又称|又稱|也叫", first, re.I
-            ):
-                yield record(
-                    first,
-                    dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(first)),
-                    "lead",
-                )
+        if len(intro) >= 40 and re.match(
+            r"(?:the (?:atoms of |properties of )?)?" + re.escape(title) + r"s?(?![a-z])",
+            intro,
+            re.I,
+        ):
+            # Prefer a complete initial sentence when it proves all cues. Negation
+            # elsewhere in the paragraph should not invalidate this shorter claim.
+            boundaries = re.finditer(r"(?<=[。!?])|(?<=\.)\s+", intro)
+            for index, boundary in enumerate(boundaries):
+                if index >= 2:
+                    break
+                span = intro[: boundary.start()].rstrip()
+                if span != intro and len(span) >= 20:
+                    yield record(
+                        span,
+                        dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(span)),
+                        "lead",
+                    )
             yield record(
                 intro,
                 dict(kind="paragraph", paragraph=paragraph + 1, start=0, end=len(intro)),
@@ -84,15 +93,15 @@ def profile_records(node, title, section, table, paragraph, text):
                 yield fact
 
 
-def cues(text):
-    return (set(re.findall(r"[a-z]{4,}", text.casefold())) - STOP) | set(
-        re.findall(r"(?=([\u3400-\u9fff]{4}))", text)
-    )
-
-
 def identity_evidence(question, fact):
     quote = fact["quote"]
     explicit = REQUEST.search(question)
+    if (
+        REQUEST_DESCRIPTION.search(question)
+        and (not explicit or re.search("i recall|i remember|记得|描述", question, re.I))
+        and not re.search('[“「《"]', question)
+    ):
+        return fact["qualifier"] == "lead" and consistent(question, quote, STOP)
     if explicit:
         name = next(s for s in explicit.groups() if s).strip()
         if re.search("Latin name|拉丁名为", question, re.I):
@@ -122,13 +131,34 @@ def identity_evidence(question, fact):
         )
     if fact["qualifier"] != "lead":
         return False
-    keywords = cues(question)
-    common = keywords & cues(quote)
-    return len(common) >= 3 and len(common) >= len(keywords) * 0.6
+    return consistent(question, quote, STOP)
+
+
+def supporting_families(question, fact, records):
+    """A literal family in a same-article infobox can complete a description."""
+    if fact.get("qualifier") != "lead" or REQUEST.search(question):
+        return
+    required = cues(question) - STOP
+    described = cues(fact["quote"])
+    if len(required & described) < 2 or not required - described:
+        return
+    for field in records:
+        if field["property"] != "family" or field["subject"] != fact["subject"]:
+            continue
+        if required - described <= cues(field["value"]) and consistent(
+            question, fact["quote"] + " " + field["value"], STOP
+        ):
+            yield field
 
 
 def promote(item, question):
     for fact in item["records"]:
-        if fact["property"] == "name" and identity_evidence(question, fact):
-            item["excerpt"] = (fact["quote"] + "\n" + item["excerpt"])[:2400]
+        if fact["property"] != "name":
+            continue
+        family = next(supporting_families(question, fact, item["records"]), None)
+        if family or identity_evidence(question, fact):
+            parts = [fact["quote"]]
+            if family:
+                parts.append(family["quote"])
+            item["excerpt"] = "\n".join([*parts, item["excerpt"]])[:2400]
             break

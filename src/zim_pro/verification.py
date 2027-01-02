@@ -5,8 +5,9 @@ import json
 import re
 from collections import defaultdict
 
+from .clues import REQUEST_DESCRIPTION
 from .coverage import FILAMENT, PAIR
-from .entities import REQUEST, identity_evidence
+from .entities import REQUEST, identity_evidence, supporting_families
 from .intent import NAMES, analyse, matches
 
 LABELS = {
@@ -22,6 +23,16 @@ LABELS = {
     "date": ("日期", "date"),
     "use": ("用途", "use"),
     "name": ("名称", "name"),
+    "family": ("元素类别", "element family"),
+}
+FAMILY_ZH = {
+    "halogens": "卤素",
+    "noble gases": "稀有气体",
+    "alkali metals": "碱金属",
+    "alkaline earth metals": "碱土金属",
+    "lanthanides": "镧系元素",
+    "actinides": "锕系元素",
+    "chalcogens": "氧族元素",
 }
 KEYS = ("subject", "property", "value", "unit", "when", "qualifier")
 NEGATED = re.compile(r"并非|不是|并不|未证实|不确定|\b(?:not|never|uncertain|possibly)\b", re.I)
@@ -122,6 +133,7 @@ def observations(question, pages, wanted):
     named = {group for _, group in matches(question)}
     property_names = {s.casefold() for variants in LABELS.values() for s in variants}
     candidates = {}
+    families = {}
     for page in pages:
         title = page["title"]
         if not title or title.casefold() in property_names or fuzzy:
@@ -133,12 +145,30 @@ def observations(question, pages, wanted):
         ):
             candidates[page["n"]] = (title, None)
         for fact in page["records"]:
-            if fact["property"] == "name" and identity_evidence(question, fact):
-                proof = match_claim(dict(fact, n=page["n"]), pages)
-                if proof:
-                    candidates[page["n"]] = (title, proof)
+            if fact["property"] != "name" or fact["subject"] != title:
+                continue
+            n = page["n"]
+            proof = match_claim(dict(fact, n=n), pages)
+            if not proof:
+                continue
+            if identity_evidence(question, fact):
+                candidates[n] = (title, proof)
+                break
+            for family in supporting_families(question, fact, page["records"]):
+                if bound := match_claim(dict(family, n=n), pages):
+                    candidates[n] = (title, proof)
+                    families[n] = bound
                     break
+            if n in families:
+                break
     verified = {n: (t, c) for n, (t, c) in candidates.items() if c}
+    if (
+        not verified
+        and not fuzzy
+        and REQUEST_DESCRIPTION.search(question)
+        and not REQUEST.search(question)
+    ):
+        return
     if verified or (not fuzzy and REQUEST.search(question)):
         candidates = verified or {
             n: (t, c)
@@ -201,10 +231,31 @@ def observations(question, pages, wanted):
             proof = candidates[page["n"]][1]
             if proof:
                 yield proof
+                if page["n"] in families:
+                    yield families[page["n"]]
         elif (aliases in NAMES and not named) or not any(mentions(question, s) for s in aliases):
             continue
+        years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
+        # An event in the identifying description can be dated without the
+        # requested attribute itself being a time series. Require the date
+        # inside the validated introduction, never merely in a model query.
+        if len(years) == 1 and candidates and "date" not in wanted:
+            proof = candidates[page["n"]][1]
+            event = rf"\b(?:designed|discovered|invented|introduced|synthesized) in {years[0]}\b"
+            if (
+                proof
+                and proof.get("qualifier") == "lead"
+                and re.search(event, question, re.I)
+                and any(
+                    f["property"] == "name"
+                    and re.search(event, f["quote"], re.I)
+                    and digest([proof["source_id"], f["locator"], f["quote"]])
+                    == proof["fragment_id"]
+                    for f in page["records"]
+                )
+            ):
+                years = []
         for fact in page["records"]:
-            years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
             if years and not any(fact.get("when", "").startswith(year) for year in years):
                 continue
             if (
@@ -293,10 +344,18 @@ def adjudicate(question, pages, state, *, missing=()):
             subject += f"（{names[2]}）"
         label = LABELS[c["property"]][0 if zh else 1]
         value = c["value"]
+        if c["property"] == "family" and zh:
+            value = FAMILY_ZH.get(value.casefold(), value)
         if c["property"] == "use" and zh:
             value = "白炽灯灯丝"
         edition = page["edition"]
-        context = " ".join(x for x in (c["when"], c["qualifier"]) if x)
+        qualifier = c["qualifier"]
+        if c["property"] == "name":
+            qualifier = {
+                "lead": "导语" if zh else "introduction",
+                "alias": "别名" if zh else "alias",
+            }.get(qualifier, qualifier)
+        context = " ".join(x for x in (c["when"], qualifier) if x)
         if status == "conflict":
             context += " " + edition.get("date", "")
         if PAIR.search(question):
