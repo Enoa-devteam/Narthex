@@ -108,4 +108,5 @@ def test_place_mentioned_in_definition_is_not_the_subject():
 
     q = "记得是岛屿和半岛之间的海湾。"
     assert not consistent(q, "Example is a peninsula between an island and a bay.", set())
+    assert not consistent(q, "The peninsula extends between an island and a bay.", set())
     assert consistent(q, "Example is a bay between an island and a peninsula.", set())

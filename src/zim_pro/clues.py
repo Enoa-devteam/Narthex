@@ -259,7 +259,7 @@ def feature_matches(question, quote):
     # Cross-language place descriptions need a class in the defining clause.
     definition = re.search(r"\b(?:is|are)\s+(?:an?|the)\s+([^,;.]{1,100})", quote, re.I)
     if not definition:
-        return True
+        return not re.search(r"[A-Za-z]{3,}", quote)
     head = re.split(
         r"\b(?:of|in|on|between|near|lying|located|situated|with)\b",
         definition[1],
@@ -267,7 +267,7 @@ def feature_matches(question, quote):
         flags=re.I,
     )[0]
     kinds = cues(head) & FEATURES
-    return not kinds or WORDS[target[1]] in kinds
+    return WORDS[target[1]] in kinds
 
 
 def consistent(question, quote, stop):
