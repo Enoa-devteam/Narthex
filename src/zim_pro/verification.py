@@ -9,6 +9,7 @@ from .clues import REQUEST_DESCRIPTION
 from .coverage import FILAMENT, PAIR
 from .entities import REQUEST, identity_evidence, supporting_families
 from .intent import NAMES, analyse, matches
+from .variants import clarification, selection
 
 LABELS = {
     "formula": ("化学式", "chemical formula"),
@@ -255,7 +256,10 @@ def observations(question, pages, wanted):
                 )
             ):
                 years = []
+        selected = selection(question, page["records"])
         for fact in page["records"]:
+            if selected is not None and (not selected or fact.get("variant") != selected):
+                continue
             if years and not any(fact.get("when", "").startswith(year) for year in years):
                 continue
             if (
@@ -332,7 +336,12 @@ def adjudicate(question, pages, state, *, missing=()):
         status = "conflict"
     if not claims:
         return dict(
-            status=status, claims=[], search=state, independent_sources=0, missing=sorted(gap)
+            status=status,
+            claims=[],
+            search=state,
+            independent_sources=0,
+            missing=sorted(gap),
+            lines=clarification(question, pages, wanted, zh) if state == "searched" else [],
         )
     citations = defaultdict(dict)
     for c in claims:

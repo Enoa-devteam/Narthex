@@ -7,6 +7,7 @@ from collections import Counter
 from .entities import profile_records
 from .library.reader import clean_tree
 from .records import entries
+from .variants import label_variants
 
 LABELS = {
     "formula": r"(?:分子|化[学學])式|(?:chemical |molecular )?formula",
@@ -250,10 +251,7 @@ def _mark_variants(article, results):
         and not f.get("ambiguous_subject")
     }
     if len(set(boxes.values())) > 1:
-        for fact in results:
-            section = boxes.get(fact["locator"].get("table"))
-            if section and section[-1].casefold() != article.title.casefold():
-                fact["ambiguous_subject"] = True
+        label_variants(article, results, boxes)
 
 
 def extract(article, *, profiles=False):
@@ -397,7 +395,11 @@ def enrich(item, article):
             )
         ):
             line = r["quote"]
-            if r["property"] != "family" and line not in lines and len(line) <= 100:
+            if (
+                r["property"] != "family"
+                and line not in lines
+                and len(line) <= (225 if r.get("variant") else 100)
+            ):
                 lines.append(line)
     if lines:
         item["excerpt"] = ("\n".join(lines[:8]) + "\n\n" + item["excerpt"])[:2400]
