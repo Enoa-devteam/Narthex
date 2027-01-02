@@ -47,3 +47,21 @@ python -m benchmarks.manual $report "$private/reviewed.json" --decisions "$priva
 
 评分器要求记录与本轮输入一致、复核人非空、所有判断完整。每题三轮均通过才算成功。
 未完成的复核不产生正式成绩。所有输出文件都需使用新路径。
+
+## P4.8 第五套百题
+
+[独立地理馆藏](../docs/narthex/GEOGRAPHY.zh-CN.md)使用单独的目录 `$atlas`，仅包含协议指定的两个文件。七题回归和此前的四套化学题继续读取 `$data`。新卷的 UUID、日期与 SHA-256 同时受检，预检核实每个目标页面上的数字与紧邻的单位。逐条主张的字段与定位由 rebind 在回放之后单独检查。两卷标签相同也必须分别引用。
+
+在包含 P4.8 五项变更的工作树中，使用真实本地模型和新的私有目录 `$private`。以下命令假定当前工作树干净且已在源码虚拟环境中配置本机推理服务。
+
+```powershell
+python -m benchmarks.bank --data $data --geography $atlas
+$tree = git write-tree
+$report = "$private/acceptance48.json"
+python -m zim_pro.evaluate --suite acceptance48 --mode real --revision "tree-$tree" --data $atlas --cache resident --passages --gpu --output $report
+python -m benchmarks.review $report "$private/checks.json"
+python -m benchmarks.rebind $report $atlas "$private/bindings.json"
+python -m benchmarks.manual $report "$private/review.html"
+```
+
+`--gpu` 用于 NVIDIA 采样。若环境不支持则移除该选项并单独记录。沿用上节独立复核与导出评分流程。检查数值时还应核对平均或极值、原表单位、描述性线索及同名地点的消歧。不得将开发中重跑的结果写回首测。
