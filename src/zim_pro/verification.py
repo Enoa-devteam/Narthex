@@ -252,6 +252,22 @@ def observations(question, pages, wanted, competing=None):
                     break
             if n in families:
                 break
+    # A contextual mention in a neighbouring lead cannot displace a directly
+    # named article. Alias and description questions still need identity proof.
+    if not (fuzzy or REQUEST.search(question) or REQUEST_DESCRIPTION.search(question)):
+        direct = {
+            n: (t, None)
+            for n, (t, _) in candidates.items()
+            if len(t) > 1
+            and t.casefold() not in ("element", "compound")
+            and re.search(
+                r"\b(?:of|for)\s+(?:the\s+)?" + re.escape(t) + r"\s*(?:[?？.,，。]|$)",
+                question,
+                re.I,
+            )
+        }
+        if direct:
+            candidates = direct
     verified = {n: (t, c) for n, (t, c) in candidates.items() if c}
     if (
         not verified

@@ -58,3 +58,18 @@ def test_zh():
         p["body"] = html
     result = adjudicate("记得是白色晶体粉末，元素符号是什么？", pages, "searched")
     assert "请补充" in result["lines"][0]
+
+
+def test_neighbour_does_not_replace_named_subject():
+    q = "What is the elevation range of Blue-Green Basin? Include both endpoints and the unit."
+    target = page(1, "Blue-Green Basin", "York")
+    neighbour = page(2, "Other", "York")
+    html = "<p>Other is a range in Blue-Green Basin. It includes both endpoints of the basin.</p>"
+    enrich(neighbour, Article("Other", "Other", "text/html", html.encode()))
+    neighbour["body"] = html
+    target["excerpt"] = ""
+    html = '<table class="infobox"><tr><th>Elevation</th><td>125–210 m</td></tr></table>'
+    enrich(target, Article(target["path"], target["title"], "text/html", html.encode()))
+    target["body"] = target["excerpt"]
+    result = adjudicate(q, [neighbour, target], "searched")
+    assert [c["value"] for c in result["claims"]] == ["125–210"]
