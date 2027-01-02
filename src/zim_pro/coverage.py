@@ -173,6 +173,12 @@ class Coverage:
             item["excerpt"] = "\n\n".join([*snippets, item["excerpt"]])[:2400]
 
     def direct(self, item):
+        names = literal_subjects(self.question) if self.requested else []
+        if len(names) >= 2:
+            lang = language(item["row"])
+            target = names[0] if lang == "zh" else names[1]
+            if target.casefold() != item["title"].strip().casefold():
+                return False
         if not self.relevant(item):
             return False
         if re.search(r"原子序[数數]|atomic number", self.question, re.I):

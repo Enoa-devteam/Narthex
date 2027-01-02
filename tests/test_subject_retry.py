@@ -53,3 +53,16 @@ def test_clues_form_one_bounded_retry():
     assert len(calls) == 1 and 1 <= len(calls[0]) <= 4
     assert any("silver" in q for q, w in calls[0])
     assert all("identify" not in q for q, w in calls[0])
+
+
+def test_bilingual_slots_are_not_consumed_by_a_component():
+    policy = Coverage("请分别核实中英文条目 红玉 和 Red Jade 中列出的化学式。")
+
+    def item(title, lang):
+        return dict(title=title, row={"language": lang}, excerpt="Formula")
+
+    partial = [item("玉", "zh"), item("Jade", "en")]
+    complete = [item("红玉", "zh"), item("Red Jade", "en")]
+    assert policy.prioritize(partial + complete, {})[:2] == complete
+    policy.report(partial, None)
+    assert policy.missing == ["zh", "en"]
