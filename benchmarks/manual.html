@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Narthex · 原文复核</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f2f5f6;color:#162e38;margin:0;font:16px/1.65 system-ui,sans-serif}
+header{background:#133842;color:white;padding:16px max(4vw,(100vw - 1080px)/2)}
+main{max-width:1120px;margin:auto;padding:18px}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header strong{letter-spacing:.06em;margin-right:auto}
+section,article{background:white;padding:18px 24px;border:1px solid #d3dfe2;border-radius:9px;margin:12px 0}
+article{border-left:4px solid #168174}
+h2,h3{font-size:18px;margin:4px 0 10px}
+p{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+small,summary{color:#456373;overflow-wrap:anywhere}
+button,select,input,.button{font:inherit;padding:5px 12px;border:1px solid #a5b6bf;background:white;color:#16404b;border-radius:5px;max-width:100%}
+button,.button,summary{cursor:pointer}
+button.primary{background:#076f63;color:white;border-color:#076f63}
+button:disabled{opacity:.45;cursor:default}
+input{width:160px}
+textarea{width:100%;font:inherit;padding:10px;border:1px solid #b5c6cd}
+progress{accent-color:#0c7669;flex:1;min-width:70px}
+details p{font:14px/1.6 ui-monospace,monospace;max-height:340px;overflow:auto;background:#f3f6f7;padding:12px}
+#status{color:#995526}
+@media(max-width:600px){main,section,article{padding:12px}}
+</style>
+<header><strong>Narthex　原文复核</strong>
+<input id="reviewer" aria-label="复核人" placeholder="复核人">
+<label class="button">导入进度<input id="load" type="file" accept=".json" hidden></label>
+<button id="save">导出复核记录</button></header>
+<main>
+<small id="version"></small>
+<p>核对问题、完整回答与各处引文。请检查主体、数值、单位、条件及是否有遗漏或额外主张。缺证和冲突题也需判定回答是否恰当。打开原文片段可查看当次输入，必要时请回到标注的书卷和位置核实。</p>
+<p id="status" role="status">所有数据保留本地。关闭前请导出进度，本页不会自动保存。</p>
+<nav><button id="prev">上一轮</button><select id="jump" aria-label="跳转到会话"></select><button id="next">下一轮</button>
+<button class="primary" id="pending">下一条待审</button><progress id="bar"></progress><strong id="count"></strong></nav>
+<section><h2 id="question"></h2><p id="answer"></p></section>
+<div id="facts"></div>
+<section><div id="overall"></div><label>未列入引文的额外事实数量（计作缺证） <input id="uncited" type="number" min="0" step="1"></label><br><label>备注<textarea id="note" rows="2" placeholder="记录未引用的主张、归属错误或其他问题"></textarea></label></section>
+</main>
+<script type="application/json" id="replay">__REPLAY__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("replay").textContent);
+const items = data.items;
+const labels = {"":"待审",pass:"通过",fail:"不通过"};
+let decisions = items.map(x=>({answer:"",uncited:0,claims:x.claims.map(()=>""),note:""}));
+let pos=0, dirty=false;
+function node(parent, tag, text) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+const complete = x => Number.isSafeInteger(x.uncited) && x.uncited>=0 && x.answer && x.claims.every(Boolean);
+const label = i => items[i].case+" · 第 "+(i%3+1)+" 轮";
+function update(){
+  const done = decisions.filter(complete).length;
+  $("bar").value = done;
+  $("count").textContent = done+" / "+items.length;
+  decisions.forEach((x,i)=>$("jump").options[i].textContent = label(i)+(complete(x)?" ✓":""));
+}
+function select(parent, title, owner, key){
+  const line=node(parent,"label",title);
+  line.className="row";
+  const input=node(line,"select","");
+  for (const [k,v] of Object.entries(labels)) input.add(new Option(v,k));
+  input.value=owner[key];
+  input.onchange=()=>{owner[key]=input.value;dirty=true;update()};
+}
+function show(i){
+  pos=i;
+  const item=items[i], d=decisions[i];
+  $("jump").selectedIndex=i;
+  $("prev").disabled=!i;
+  $("next").disabled=i===items.length-1;
+  $("question").textContent=item.question;
+  $("answer").textContent=item.answer||"（没有回答）";
+  $("facts").replaceChildren();
+  item.claims.forEach((c,k)=>{
+    const card=node($("facts"),"article","");
+    const f=c.fact;
+    node(card,"h3","["+f.n+"] "+[f.subject,f.property,f.value,f.unit,f.when,f.qualifier].filter(Boolean).join(" · "));
+    node(card,"small",[c.book,c.date,c.path].join(" / "));
+    node(card,"p",JSON.stringify(c.locator));
+    const detail=node(card,"details","");
+    node(detail,"summary","查看对应模型输入");
+    node(detail,"p",c.body);
+    select(card,"该条事实是否得到原文支持并符合题意？",d.claims,k);
+  });
+  $("overall").replaceChildren();
+  select($("overall"),"本轮回答是否完整、准确且无额外错误？",d,"answer");
+  $("uncited").value=d.uncited;
+  $("note").value=d.note;
+  update();
+}
+$("version").textContent=data.revision;
+$("bar").max=items.length;
+items.forEach((_,i)=>$("jump").add(new Option(label(i),String(i))));
+$("jump").onchange=e=>show(e.target.selectedIndex);
+$("prev").onclick=()=>show(pos-1);
+$("next").onclick=()=>show(pos+1);
+$("pending").onclick=()=>{
+  for(let k=1;k<=items.length;k++){
+    const i=(pos+k)%items.length;
+    if(!complete(decisions[i])){show(i);return}
+  }
+  $("status").textContent="已全部判定。请填写复核人并导出记录。";
+};
+$("uncited").oninput=e=>{
+  const value=e.target.valueAsNumber;
+  decisions[pos].uncited=Number.isSafeInteger(value)&&value>=0 ? value : null;
+  dirty=true;update();
+};
+$("note").oninput=e=>{decisions[pos].note=e.target.value;dirty=true};
+$("reviewer").oninput=()=>{dirty=true};
+$("save").onclick=()=>{
+  const packet={fingerprint:data.fingerprint,reviewer:$("reviewer").value.trim(),decisions};
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)],{type:"application/json"}));
+  a.download="narthex-review-"+data.fingerprint.slice(0,10)+".json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  dirty=false;
+  $("status").textContent="已请求导出，请确认文件保存成功。";
+};
+$("load").onchange=async e=>{
+  const file=e.target.files[0];
+  e.target.value="";
+  if(!file || (dirty && !confirm("导入将替换未导出的判定，继续吗？")))return;
+  try{
+    const x=JSON.parse(await file.text());
+    if(x.fingerprint!==data.fingerprint||typeof x.reviewer!=="string"||!Array.isArray(x.decisions)||
+       x.decisions.length!==items.length||x.decisions.some((d,i)=>
+        !(d.uncited===null||(Number.isSafeInteger(d.uncited)&&d.uncited>=0))||typeof d.note!=="string"||!Array.isArray(d.claims)||d.claims.length!==items[i].claims.length||
+        ![d.answer,...d.claims].every(v=>typeof v==="string"&&Object.hasOwn(labels,v))))throw Error();
+    decisions=x.decisions;
+    $("reviewer").value=x.reviewer;
+    dirty=false;
+    show(0);
+    $("status").textContent="进度已导入。";
+  }catch{$("status").textContent="记录不完整或不属于本次回放，未导入。"}
+};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=true}};
+show(0);
+</script>
+</html>
