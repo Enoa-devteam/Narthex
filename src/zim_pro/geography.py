@@ -37,7 +37,7 @@ AREA = {
 UNIT = r"(?:(?:km|mi|m)\s*[²2]|sq mi|[A-Za-z一-龥]+)"
 READING = re.compile(
     rf"(?P<value>{NUMBER})(?:\s*(?:–|—|to|至)\s*(?P<end>{NUMBER}))?\s*(?P<unit>{UNIT})"
-    r"(?:\s+(?P<level>above sea level \([A-Z]{2,6}\)))?"
+    r"(?:\s+(?P<level>above sea level \([A-Z]{2,6}\)|above (?:NHN|NN|HN)|\((?:AA|NHN|NN|HN)\)))?"
     rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})"
     r"(?:\s+(?P<inches>\d{1,2})\s+in)?\s*[)）])"
     rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"
@@ -98,6 +98,8 @@ def parse(key, part):
             tolerance = max(tolerance, min(Fraction(10**places, 2), abs(expected) / 20))
         if abs(expected - converted) > tolerance:
             return
+    if datum and datum.startswith("("):
+        datum = datum[1:-1]
     return value, unit, datum
 
 

@@ -56,12 +56,26 @@ def readings(label, raw, property_name, subject, where, when):
 
 
 def condition_matches(question, fact):
+    from .table_scope import scope_matches
+
+    if not scope_matches(question, fact):
+        return False
+    qualifier = fact.get("subqualifier", fact.get("qualifier", ""))
     if fact["property"] == "elevation":
         datums = re.findall(
-            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)", question, re.I
+            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)"
+            r"|\babove (?:NHN|NN|HN)\b|\((?:AA|NHN|NN|HN)\)",
+            question,
+            re.I,
         )
-        return all(d.casefold() == fact.get("qualifier", "").casefold() for d in datums)
+        return all(
+            (d[1:-1] if d.startswith("(") else d).casefold() == qualifier.casefold() for d in datums
+        )
     if regions := fact.get("partitions"):
+        if scope := fact.get("scope"):
+            question = re.sub(
+                r"(?:\b(?:in|within)\s+(?:the\s+)?)?" + re.escape(scope), "", question, flags=re.I
+            )
         selected = [
             r
             for r in regions
@@ -75,7 +89,7 @@ def condition_matches(question, fact):
             r"\b(?:in|within|section|region|sector)\b|分区|分區|局部", question, re.I
         ):
             return False
-        return len(selected) <= 1 and fact["qualifier"] == next(iter(selected), "")
+        return len(selected) <= 1 and qualifier == next(iter(selected), "")
     if fact["property"] == "density" and fact.get("unit") not in {
         "g/cm³",
         "g/cm3",
