@@ -2,6 +2,8 @@
 
 import re
 
+from .intent import NAMES
+
 # Map observations, not entities. Repetition and translated synonyms each count once.
 FACETS = """
 colourless colorless 无色 無色
@@ -67,8 +69,53 @@ plant 植物
 mineral 矿物 礦物
 water 水中 水溶
 ammonia 氨气 氨氣
+analog analogue 类似物 類似物 类似体
+pyrrole 吡咯
+shell husk 壳 殼
+cashew 腰果
+phenolic 酚类 酚類 酚性
+lipid 脂质 脂質
+urushiol 漆酚
+drug pharmaceutical 药物 藥物 药品
+cosmetic 化妆品 化妝品
+coloring colouring colorant colourant 着色 著色
+sulfide sulphide 硫化物
+sulfate sulphate 硫酸盐 硫酸鹽
+phosphate 磷酸盐 磷酸鹽
+metal metallic 金属 金屬
+solution 溶液
+aqueous 水溶液
+heterocyclic 杂环 雜環
+isomer 异构体 異構體
+cyclic 环状 環狀
+catalyst 催化剂 催化劑
+polymer 聚合物
+natural 天然
+transparent 透明
+fiber fibre 纤维 纖維
+leaf leaves 叶片 葉片
+seed 种子 種子
+root 根部
+bark 树皮 樹皮
+extract extracted 提取
+america 美国 美國
 """.strip().splitlines()
 WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
+# Expand phrases before individual Han matches. A compound observation can
+# constrain several independent attributes, without naming a target article.
+PHRASES = {
+    "水溶性": "water soluble",
+    "可溶于水": "water soluble",
+    "溶于水": "water soluble",
+    "不溶于水": "water insoluble",
+    "不溶於水": "water insoluble",
+    "United States": "america",
+}
+for simplified, traditional, english, *_ in NAMES:
+    for name in (simplified, traditional, english.casefold()):
+        WORDS.setdefault(name, english.casefold())
+PHRASE = re.compile("|".join(sorted(PHRASES, key=len, reverse=True)), re.I)
+EXPAND = {k.casefold(): v for k, v in PHRASES.items()}
 NUMBERS = "zero one two three four five six seven eight nine ten".split()
 WORDS.update({v: str(k) for k, v in enumerate(NUMBERS)})
 HAN_WORDS = re.compile(
@@ -96,11 +143,17 @@ REQUEST_DESCRIPTION = re.compile(
 
 
 def cues(text):
+    text = PHRASE.sub(lambda m: " " + EXPAND[m[0].casefold()] + " ", text)
     output = {WORDS[x] for x in HAN_WORDS.findall(text)}
     for word in re.findall(r"[a-z]+|\d+(?:\.\d+)?", text.casefold()):
         if word in SKIP:
             continue
-        if word.endswith("s") and len(word) > 4 and not word.endswith(("ss", "us", "is")):
+        if (
+            word not in WORDS
+            and word.endswith("s")
+            and len(word) > 4
+            and not word.endswith(("ss", "us", "is"))
+        ):
             word = word[:-1]
         if word in WORDS or len(word) >= 4 or word.isnumeric():
             output.add(WORDS.get(word, word))
@@ -111,6 +164,18 @@ def consistent(question, quote, stop):
     """Require several distinct matches in a single source and reject incompatible cues."""
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", question, re.I):
         return False
+    if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
+        return False
+    # Do not invert "analogue of X" when both names occur in the same lead.
+    if "类似物" in question:
+        for term in HAN_WORDS.findall(question):
+            if not re.search(re.escape(term) + r"的[^，。]{1,6}类似物", question):
+                continue
+            canonical = WORDS[term]
+            if not re.search(
+                r"\banalog(?:ue)? of (?:the )?" + re.escape(canonical) + r"\b", quote, re.I
+            ):
+                return False
     wanted = cues(question) - stop
     evidence = cues(quote)
     common = wanted & evidence
