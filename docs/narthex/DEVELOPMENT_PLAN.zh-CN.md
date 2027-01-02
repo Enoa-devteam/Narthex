@@ -87,7 +87,7 @@
 
 ### 首批三项工作的具体边界
 
-1. **01 仓库工程基线**　保留上游版权、LICENSE 和来源，记录 v0.5.4 基点及本项目变更，先保留 Python 内部包名以缩小差异。编写 Narthex 的 README 与上游同步说明。把 CI 的推送分支从 master 对齐 main，检查 [发布流程](../../.github/workflows/release.yml) 的版本标签、镜像、PyPI 和 GitHub Release，默认关停继承的外部发布。核对 .gitignore、.dockerignore、包清单和 CI 上传物均不含本地资料。演练只构建不发布。
+1. **01 仓库工程基线**　保留上游版权、LICENSE 和来源，记录 v0.5.4 基点及本项目变更，先保留 Python 内部包名以缩小差异。编写 Narthex 的 README 与上游同步说明。把 CI 的推送分支从 master 对齐 main，检查 [上游发布流程](https://github.com/magicstack-llp/zim-pro/blob/8591d52beeb5d1bc6f4f00dabcb20eb8ff85a458/.github/workflows/release.yml) 的版本标签、镜像、PyPI 和 GitHub Release，默认关停继承的外部发布。核对 .gitignore、.dockerignore、包清单和 CI 上传物均不含本地资料。演练只构建不发布。
 2. **02 可复现启动**　将实测启动器和主源码环境分离，避免依赖同步改写旧环境。按锁文件安装 libzim 3.13.1，限制未验证大版本，给 4.x 单独兼容测试。记录实际加载的包路径、前端构建标识、LM Studio 模型别名、上下文与资料版本。历史的 PyPI 环境只用于比较，不能用来验收源码改动。
 3. **03 离线默认值**　将试验中对 HTTP 客户端的临时改写替换为正式的客户端配置和策略。默认只允许已选本机模型，关闭外部提供商预置、失败回退、远程搜索、目录刷新、外部页面自动加载和写入型 MCP。资料导入与更新单独操作。端口被占、别名过期、首次缺少词表、模型超时或显存不足时，给出明确状态，保留本地检索。
 

@@ -2,11 +2,14 @@
 
 Narthex 是基于 [Zim Pro v0.5.4](https://github.com/magicstack-llp/zim-pro/tree/8591d52beeb5d1bc6f4f00dabcb20eb8ff85a458) 开发的本地知识查证系统。目标是让中文问题可以检索多语言离线 ZIM 资料，并把回答中的事实定位到对应的原文。
 
-项目处于 P0 工程准备阶段。已有的阅读器、书库和问答来自上游。跨语言证据核验还在开发计划中，生成的回答需要打开原文复核。
+P4.11 已合入。系统支持离线检索、跨语言证据核对和原文定位。第八套验收仍有缺口，重要结论请打开原文复核。
+
+- [文档地图](docs/README.md) · [架构与数据边界](docs/architecture.md) · [验收手册](docs/verification.md)
+- [开发进度](progress.md) · [第八套报告](docs/narthex/ACCEPTANCE-P4.11.zh-CN.md) · [会话交接](session-handoff.md)
 
 - [开发计划和验收标准](docs/narthex/DEVELOPMENT_PLAN.zh-CN.md)
 - [开发与上游同步](CONTRIBUTING.md)
-- [Windows 源码部署与兼容性检查](https://github.com/Enoa-devteam/Narthex/pull/24) 与 [离线运行、模型配置和故障恢复](https://github.com/Enoa-devteam/Narthex/pull/25) 分别在对应 PR 中维护。使用相应功能前请核对当前分支是否已包含这些变更。
+- [Windows 源码部署与兼容性检查](docs/narthex/WINDOWS_SOURCE.zh-CN.md) 与 [离线运行、模型配置和故障恢复](docs/narthex/OFFLINE.zh-CN.md)
 - [工作清单](https://github.com/Enoa-devteam/Narthex/issues)
 - [原版说明](README.upstream.md) 仅供比对，其中的下载、镜像和安装命令指向原项目。
 

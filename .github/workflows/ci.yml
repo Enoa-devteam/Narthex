@@ -18,6 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
+      - name: Check documentation and feature state
+        run: uv run --frozen python scripts/check_docs.py
       - name: Lint
         run: uv run ruff check src tests
       - name: Check formatting
