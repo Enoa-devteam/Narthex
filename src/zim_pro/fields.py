@@ -5,6 +5,7 @@ import unicodedata
 from collections import Counter
 
 from .entities import profile_records
+from .geography import measurement
 from .library.reader import clean_tree
 from .measurements import TEMPERATURES, readings
 from .records import entries
@@ -233,6 +234,19 @@ def table_records(table, number, section, subject):
             if not label:
                 continue
             where = dict(kind="cell", section=section, table=number, row=row, column=col)
+            if (
+                number == 1
+                and "infobox" in (table.attributes.get("class") or "").split()
+                and not subject_column
+                and not subjects_by_column
+                and not dated
+                and len(cells) == 2
+                and cells[1][1] == "th"
+                and label == first
+            ):
+                if geo := measurement(first, value, subject, where):
+                    yield geo
+                    continue
             time = TIME.search(dated or label)
             parts = [s.strip() for s in re.split("[·•]", label)]
             values = [value] if len(parts) == 1 else [s.strip() for s in re.split("[·•]", value)]

@@ -127,6 +127,10 @@ NAMES = (
     ("鿫", "鿫", "Oganesson"),
 )
 FIELDS = {
+    "elevation": r"海拔|\belevation\b",
+    "mean_depth": r"平均深度|\b(?:average|mean) depth\b",
+    "max_depth": r"最大深度|\bmax(?:imum|\.) depth\b",
+    "area": r"面[积積]|\barea\b",
     "symbol": r"(?:元素|化[学學])?符[号號]|\bsymbol\b",
     "atomic_number": (
         r"原子(?:序[数數号號]|[编編][号號])|"
@@ -250,6 +254,11 @@ def requested_fields(question):
         positive = EXCLUSION.split(clause, maxsplit=1)[0]
         if positive:
             positives.append(positive)
+    # Geographic collective nouns are not requests for a periodic table group.
+    positives = [
+        re.sub(r"\bgroup of (?:islands|lakes|mountains|rivers)\b", "", s, flags=re.I)
+        for s in positives
+    ]
     return [
         k for k, pattern in FIELDS.items() if any(re.search(pattern, s, re.I) for s in positives)
     ]
