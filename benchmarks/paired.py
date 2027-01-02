@@ -1,0 +1,94 @@
+"""One matched-pair diagnostic per historical description. Private output, no release score."""
+
+import argparse
+import asyncio
+import copy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from zim_pro import logs, retrieval
+from zim_pro.config import Config
+from zim_pro.evaluate import load_cases, run_trial
+from zim_pro.main import create_app
+
+from .bank import ROOT
+from .review import trial_flags
+
+
+def validate_arm(trace, scope, enable):
+    if not enable:
+        if "vectors" in trace:
+            raise ValueError("Unexpected vectors in native arm")
+        return
+    records = trace.get("vectors", {}).get("books", [])
+    if {r["book"] for r in records} != scope or not all(
+        r["state"] == "ok" and r["hits"] for r in records
+    ):
+        raise ValueError("Vector index unavailable or out of scope")
+
+
+async def compare_case(case, books, config, vector_first):
+    # Plan once with the real model. Reuse a pristine copy even if the first call enriches it.
+    plans = []
+    planner = retrieval.plan
+
+    async def shared(*args, **kwargs):
+        if not plans:
+            plans.append(await planner(*args, **kwargs))
+        return copy.deepcopy(plans[0])
+
+    rows = {}
+    for enable in (vector_first, not vector_first):
+        with (
+            TemporaryDirectory() as temp,
+            patch.object(logs, "setup"),
+            patch.object(retrieval, "plan", shared),
+        ):
+            cfg = config.model_copy(
+                update={
+                    "state_dir": Path(temp),
+                    "vector_dir": config.vector_dir if enable else None,
+                }
+            )
+            app = create_app(cfg)
+            async with app.router.lifespan_context(app):
+                row = await run_trial(app, case, books, "real", "app_cold", False, False, True)
+        if row["failure"] or not row.get("trace"):
+            raise ValueError("Missing complete paired request")
+        validate_arm(row["trace"], {books[k] for k in case["scope"]}, enable)
+        rows["hybrid" if enable else "native"] = row
+    a, b = rows.values()
+    if not plans or a["plan"] != b["plan"] or a["chat"] == b["chat"]:
+        raise ValueError("Unmatched requests")
+    return rows
+
+
+async def compare(data, suite):
+    cases, books, protocol = load_cases(ROOT, suite, data)
+    selected = [c for c in cases if c["category"] == "fuzzy" or c["id"] == "E081"]
+    config = Config(
+        _env_file=None, offline=True, data_dir=data.resolve(), admin_token=None, redis_url=None
+    )
+    if not getattr(config, "vector_dir", None):
+        raise ValueError("Configure KIWIX_VECTOR_DIR and install the hybrid retrieval change")
+    results = {}
+    for i, c in enumerate(selected):
+        pair = await compare_case(c, books, config, bool(i % 2))
+        for r in pair.values():
+            r["flags"] = sorted(trial_flags(c, r, protocol["archives"]))
+        results[c["id"]] = pair
+        print(c["id"], {k: v["flags"] for k, v in pair.items()}, flush=True)
+    return results
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--suite", choices=("acceptance48", "acceptance49"), default="acceptance48")
+    args = parser.parse_args()
+    result = asyncio.run(compare(args.data, args.suite))
+    with args.output.open("x", encoding="utf8") as stream:
+        json.dump(result, stream, ensure_ascii=False)

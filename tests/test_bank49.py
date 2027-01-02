@@ -29,3 +29,19 @@ def test_vector_diagnostic():
     data["books"][0]["state"] = "missing"
     assert vector_flags(case, row, proto)
     assert not vector_flags(load("acceptance49")[-1], {}, proto)
+
+
+def test_matched_pair_rejects_fallback_and_contamination():
+    from benchmarks.paired import validate_arm
+
+    record = dict(book="one", state="ok", hits=[{"path": "a"}])
+    trace = {"vectors": {"books": [record]}}
+    validate_arm(trace, {"one"}, True)
+    validate_arm({}, {"one"}, False)
+    with pytest.raises(ValueError):
+        validate_arm(trace, {"one"}, False)
+    with pytest.raises(ValueError):
+        validate_arm(trace, {"one", "two"}, True)
+    record["hits"] = []
+    with pytest.raises(ValueError):
+        validate_arm(trace, {"one"}, True)
