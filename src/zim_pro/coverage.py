@@ -154,7 +154,9 @@ class Coverage:
             return False
         if HAN.search(title):
             return title in self.question and title not in ("原子序数", "原子序數", "元素符号")
-        return bool(re.search(r"(?<![a-z])" + re.escape(title) + r"(?![a-z])", self.question, re.I))
+        return bool(
+            re.search(r"(?<![a-z])" + re.escape(title) + r"(?![a-z])", self.question.casefold())
+        )
 
     def focus_excerpt(self, item, markdown):
         """Keep the requested definition visible even after a large introductory table."""

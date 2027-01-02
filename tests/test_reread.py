@@ -73,3 +73,12 @@ def test_preserve_location_sentence():
     item["excerpt"] = "other"
     assert inspect_page(item, Q, {"elevation"}, 42) == 1
     assert "Garden" not in item["excerpt"]
+
+
+def test_casefold_question_and_title_before_checking_coverage():
+    policy = Coverage("请核对中英文条目 山峰 和 Großer Berg 中的海拔。")
+    item = dict(row=dict(language="en"), title="Großer Berg", excerpt="Elevation | 40 m")
+    assert policy.direct(item)
+    policy.report([item], None)
+    assert policy.missing == ["zh"]
+    assert not policy.relevant(dict(item, title="Großer Ber"))
