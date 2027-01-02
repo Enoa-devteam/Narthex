@@ -98,6 +98,8 @@ def parse(key, part):
             tolerance = max(tolerance, min(Fraction(10**places, 2), abs(expected) / 20))
         if abs(expected - converted) > tolerance:
             return
+    if datum and datum.startswith("("):
+        datum = datum[1:-1]
     return value, unit, datum
 
 

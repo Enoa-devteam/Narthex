@@ -68,7 +68,9 @@ def condition_matches(question, fact):
             question,
             re.I,
         )
-        return all(d.casefold() == qualifier.casefold() for d in datums)
+        return all(
+            (d[1:-1] if d.startswith("(") else d).casefold() == qualifier.casefold() for d in datums
+        )
     if regions := fact.get("partitions"):
         if scope := fact.get("scope"):
             question = re.sub(

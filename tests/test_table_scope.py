@@ -70,6 +70,8 @@ def test_vertical_reference_binds_only_to_elevation():
     for raw in ["42 m above NHN", "42 m above NN", "42 m (AA) (138 ft)"]:
         fact = measurements("Elevation", raw, "Example", {})[0]
         assert fact["qualifier"] in raw and fact["qualifier"]
+        if "(AA)" in raw:
+            assert fact["qualifier"] == "AA" and condition_matches("Elevation (AA)?", fact)
         assert condition_matches("Elevation of Example?", fact)
         assert not condition_matches("Elevation above HN?", fact)
         assert not measurements("Average depth", raw, "Example", {})
