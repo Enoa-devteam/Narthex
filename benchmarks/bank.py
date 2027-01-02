@@ -72,6 +72,14 @@ def validate46(cases, conflicts):
     _validate_frozen(cases, conflicts, load("acceptance") + load("acceptance45"), FROZEN46)
 
 
+FROZEN47 = "141ab92fcc4891df992e411d82816de65480e47554d9aef086faa59e92ecb2e2"
+
+
+def validate47(cases, conflicts):
+    old = load("acceptance") + load("acceptance45") + load("acceptance46")
+    _validate_frozen(cases, conflicts, old, FROZEN47)
+
+
 def replay_conflicts(suite, cases):
     if suite == "acceptance":
         validate(load("regression"), cases)
@@ -79,6 +87,7 @@ def replay_conflicts(suite, cases):
     source, check = {
         "acceptance45": ("conflicts45", validate45),
         "acceptance46": ("conflicts46", validate46),
+        "acceptance47": ("conflicts47", validate47),
     }[suite]
     ledger = load(source)
     check(cases, ledger)
@@ -140,10 +149,15 @@ def verify(directory):
             raise ValueError(f"Wrong snapshot: {key}")
         archives[key] = a
     conflicts = {
-        r["path"]: r["text"] for r in load("conflicts") + load("conflicts45") + load("conflicts46")
+        r["path"]: r["text"]
+        for r in load("conflicts") + load("conflicts45") + load("conflicts46") + load("conflicts47")
     }
     for row in (
-        load("acceptance") + load("acceptance45") + load("acceptance46") + load("regression")
+        load("acceptance")
+        + load("acceptance45")
+        + load("acceptance46")
+        + load("acceptance47")
+        + load("regression")
     ):
         for lang, path in row["sources"]:
             if lang == "synthetic":
@@ -154,6 +168,9 @@ def verify(directory):
             if not article or article.path != path:
                 raise ValueError(path)
             text = html_to_text(article.content)
+            for key in ("alias", "condition", "unit", "registry"):
+                if row.get(key) and norm(row[key]) not in norm(text):
+                    raise ValueError((row["id"], path, key))
             for key, value in row["fields"].items():
                 if key == "name" and value == "钨" and lang == "en":
                     value = "Tungsten"
@@ -175,7 +192,8 @@ if __name__ == "__main__":
     validate(load("regression"), load("acceptance"))
     validate45(load("acceptance45"), load("conflicts45"))
     validate46(load("acceptance46"), load("conflicts46"))
-    print("Seven regression and three 100-case banks validated")
+    validate47(load("acceptance47"), load("conflicts47"))
+    print("Seven regression and four 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")

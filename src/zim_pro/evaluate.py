@@ -367,13 +367,16 @@ async def evaluate(args):
     smoke = args.suite == "smoke"
     if smoke and args.mode != "fixed":
         raise ValueError("Smoke tests use a mock only")
-    if args.suite in ("acceptance", "acceptance45", "acceptance46") and args.mode != "real":
+    if (
+        args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47")
+        and args.mode != "real"
+    ):
         raise ValueError("Independent cases have no frozen planner output")
     data = Path("tests/fixtures") if smoke else args.data
     if not data or not data.is_dir():
         raise ValueError("Supply --data with the two chemistry archives")
     cases, books, protocol = load_cases(args.bank, args.suite, data)
-    if args.suite in ("acceptance", "acceptance45", "acceptance46"):
+    if args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47"):
         from benchmarks.bank import ROOT, make_conflicts, replay_conflicts
 
         if args.bank.resolve() != ROOT:
@@ -420,7 +423,7 @@ async def evaluate(args):
         args.gpu,
         args.passages,
     )
-    if args.suite in ("acceptance", "acceptance45", "acceptance46"):
+    if args.suite in ("acceptance", "acceptance45", "acceptance46", "acceptance47"):
         with TemporaryDirectory() as tmp:
             cfg.data_dir = Path(tmp)
             make_conflicts(cfg.data_dir, protocol["synthetic_cases"])
@@ -446,7 +449,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--suite",
-        choices=["smoke", "regression", "acceptance", "acceptance45", "acceptance46"],
+        choices=[
+            "smoke",
+            "regression",
+            "acceptance",
+            "acceptance45",
+            "acceptance46",
+            "acceptance47",
+        ],
         default="smoke",
     )
     parser.add_argument("--mode", choices=["fixed", "real"], default="fixed")

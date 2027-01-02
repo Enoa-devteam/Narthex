@@ -32,8 +32,11 @@ def expected_claim(case, path, claim):
         )
     if key == "atomic_number":
         key = "number"
-    if key == "melting_point" and not claim.get("unit"):
-        return False
+    if key == "melting_point":
+        if not claim.get("unit") or (case.get("unit") and claim["unit"] != case["unit"]):
+            return False
+        if case.get("condition") and case["condition"] != claim.get("qualifier"):
+            return False
     return case["fields"].get(key) == claim["value"]
 
 
@@ -95,7 +98,8 @@ def check_trial(case, row, lookup, counts):
             issues.add("unreproducible_claim")
             continue
         counts["rebound"] += 1
-        if key not in expected or not expected_claim(case, s["path"], c):
+        wrong_subject = c["property"] != "record" and c["subject"] != title
+        if key not in expected or wrong_subject or not expected_claim(case, s["path"], c):
             issues.add("unexpected_claim")
             continue
         counts["on_target"] += 1
@@ -114,8 +118,8 @@ def check_trial(case, row, lookup, counts):
 
 def audit(report, directory):
     suite = report["conditions"]["suite"]
-    if suite not in ("acceptance45", "acceptance46"):
-        raise ValueError("This field mapping requires acceptance45 or acceptance46")
+    if suite not in ("acceptance45", "acceptance46", "acceptance47"):
+        raise ValueError("This field mapping requires acceptance45, acceptance46 or acceptance47")
     review = aggregate(report)
     cases = {c["id"]: c for c in load(suite)}
     counts = Counter()
@@ -124,9 +128,7 @@ def audit(report, directory):
     with TemporaryDirectory() as tmp:
         for lang, spec in PROTOCOL["archives"].items():
             path = (
-                make_conflicts(
-                    Path(tmp), load("conflicts46" if suite == "acceptance46" else "conflicts45")
-                )
+                make_conflicts(Path(tmp), load(suite.replace("acceptance", "conflicts")))
                 if lang == "synthetic"
                 else directory / spec["file"]
             )

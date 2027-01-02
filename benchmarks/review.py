@@ -58,7 +58,7 @@ def trial_flags(case, row, archives):
 def aggregate(report):
     conditions = report["conditions"]
     suite = conditions["suite"]
-    if suite not in ("acceptance", "acceptance45", "acceptance46"):
+    if suite not in ("acceptance", "acceptance45", "acceptance46", "acceptance47"):
         raise ValueError("Require a matching real acceptance replay with --passages")
     cases = load(suite)
     protocol = dict(PROTOCOL, synthetic_cases=replay_conflicts(suite, cases))
