@@ -231,12 +231,20 @@ class Intent:
         db = getattr(getattr(ctx, "config", None), "alias_db", None)
         aligned = lookup(db, self.original, focus)
         linked = [m["title"] for m in aligned]
-        plan.aliases = list(dict.fromkeys([*local, *linked, *seeds, *aliases]))[:10]
+        from .toponyms import expand
+
+        languages = {code for row in focus for code in language_codes(row)}
+        places, queries = expand(
+            (EXCLUSION.split(part, 1)[0] for part in RESUME.split(self.original)), languages
+        )
+        plan.aliases = list(dict.fromkeys([*local, *linked, *seeds, *queries, *aliases]))[:10]
         if trace:
             trace.data["intent"] = dict(
                 **asdict(self),
                 redirects=redirects,
                 aligned=aligned,
+                place_names=places,
+                place_queries=[q for q in queries if q in plan.aliases],
                 entities=[name for name, _ in groups],
                 unverified_suggestions=[name for name, _ in suggested],
                 aliases=plan.aliases,
