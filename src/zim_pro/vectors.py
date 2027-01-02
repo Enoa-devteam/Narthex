@@ -186,7 +186,44 @@ def nearest(directory, rows, question, cancel):
     return results
 
 
-async def supplement(directory, rows, question, candidates, trace, cancel):
+def route(rows, question, candidates, policy):
+    """Bypass encoding only on literal, unambiguous native hits in every focused book."""
+    from .clues import REQUEST_DESCRIPTION
+    from .titles import literal_subjects, probes
+
+    if policy == "off":
+        return False, "disabled"
+    if policy == "always":
+        return True, "configured"
+    if REQUEST_DESCRIPTION.search(question) or re.search(
+        r"known as|called|别称|別稱|别名|別名", question, re.I
+    ):
+        return True, "description"
+    names = {
+        name.casefold()
+        for name in (literal_subjects(question) or probes(question, []))
+        if len(name) > 1
+    }
+    if not names or not rows:
+        return True, "no_literal"
+    covered = set()
+    for row in rows:
+        matched = set()
+        for (book, path), entry in candidates.items():
+            if book != row["id"]:
+                continue
+            found = {name.casefold() for name in entry.get("exact", [])} & names
+            if found:
+                matched.add(path)
+                covered.update(found)
+        if len(matched) != 1:
+            return True, "ambiguous_or_missing"
+    if not names <= covered:
+        return True, "partial"
+    return False, "literal_coverage"
+
+
+async def supplement(directory, rows, question, candidates, trace, cancel, policy="always"):
     import asyncio
     import time
 
@@ -195,7 +232,15 @@ async def supplement(directory, rows, question, candidates, trace, cancel):
     if not directory or (cancel and cancel.is_set()):
         return
     started = time.monotonic()
-    audit = dict(encoder=WEIGHTS, version=VERSION, books=[])
+    enabled, reason = route(rows, question, candidates, policy)
+    audit = dict(
+        encoder=WEIGHTS, version=VERSION, books=[], policy=policy, reason=reason, attempted=enabled
+    )
+    if not enabled:
+        if trace:
+            audit["ms"] = round(1000 * (time.monotonic() - started), 2)
+            trace.data["vectors"] = audit
+        return
     try:
         found = await asyncio.wait_for(
             asyncio.to_thread(nearest, directory, rows, question, cancel), timeout=6

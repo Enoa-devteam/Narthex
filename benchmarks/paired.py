@@ -29,7 +29,7 @@ def validate_arm(trace, scope, enable):
         raise ValueError("Vector index unavailable or out of scope")
 
 
-async def compare_case(case, books, config, vector_first):
+async def compare_case(case, books, config, vector_first, rotation=None):
     # Plan once with the real model. Reuse a pristine copy even if the first call enriches it.
     plans = []
     planner = retrieval.plan
@@ -40,7 +40,13 @@ async def compare_case(case, books, config, vector_first):
         return copy.deepcopy(plans[0])
 
     rows = {}
-    for enable in (vector_first, not vector_first):
+    if rotation is None:
+        arms = ["hybrid", "native"] if vector_first else ["native", "hybrid"]
+    else:
+        arms = ["hybrid", "native", "adaptive"]
+        arms = arms[rotation:] + arms[:rotation]
+    for arm in arms:
+        enable = arm != "native"
         with (
             TemporaryDirectory() as temp,
             patch.object(logs, "setup"),
@@ -49,6 +55,7 @@ async def compare_case(case, books, config, vector_first):
             cfg = config.model_copy(
                 update={
                     "state_dir": Path(temp),
+                    "vector_policy": "adaptive" if arm == "adaptive" else "always",
                     "vector_dir": config.vector_dir if enable else None,
                 }
             )
@@ -57,17 +64,34 @@ async def compare_case(case, books, config, vector_first):
                 row = await run_trial(app, case, books, "real", "app_cold", False, False, True)
         if row["failure"] or not row.get("trace"):
             raise ValueError("Missing complete paired request")
-        validate_arm(row["trace"], {books[k] for k in case["scope"]}, enable)
-        rows["hybrid" if enable else "native"] = row
-    a, b = rows.values()
-    if not plans or a["plan"] != b["plan"] or a["chat"] == b["chat"]:
+        audit = row["trace"].get("vectors", {})
+        if arm == "adaptive" and audit.get("policy") != "adaptive":
+            raise ValueError("Missing adaptive decision")
+        if arm == "adaptive" and audit.get("attempted") is False:
+            if (
+                audit.get("reason") != "literal_coverage"
+                or audit.get("books")
+                or audit.get("fallback")
+            ):
+                raise ValueError("Unexplained skip")
+        else:
+            validate_arm(row["trace"], {books[k] for k in case["scope"]}, enable)
+        rows[arm] = row
+    if (
+        not plans
+        or any(r["plan"] != rows["native"]["plan"] for r in rows.values())
+        or len({r["chat"] for r in rows.values()}) != len(rows)
+    ):
         raise ValueError("Unmatched requests")
     return rows
 
 
-async def compare(data, suite):
+async def compare(data, suite, adaptive=False):
     cases, books, protocol = load_cases(ROOT, suite, data)
     selected = [c for c in cases if c["category"] == "fuzzy" or c["id"] == "E081"]
+    if adaptive:
+        selected.extend([c for c in cases if c["category"] == "direct"][:3])
+        selected.extend([c for c in cases if c["category"] == "bilingual"][:2])
     config = Config(
         _env_file=None, offline=True, data_dir=data.resolve(), admin_token=None, redis_url=None
     )
@@ -75,7 +99,7 @@ async def compare(data, suite):
         raise ValueError("Configure KIWIX_VECTOR_DIR and install the hybrid retrieval change")
     results = {}
     for i, c in enumerate(selected):
-        pair = await compare_case(c, books, config, bool(i % 2))
+        pair = await compare_case(c, books, config, bool(i % 2), i % 3 if adaptive else None)
         for r in pair.values():
             r["flags"] = sorted(trial_flags(c, r, protocol["archives"]))
         results[c["id"]] = pair
@@ -88,7 +112,12 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--suite", choices=("acceptance48", "acceptance49"), default="acceptance48")
+    parser.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="Also run the adaptive arm and five direct/bilingual controls",
+    )
     args = parser.parse_args()
-    result = asyncio.run(compare(args.data, args.suite))
+    result = asyncio.run(compare(args.data, args.suite, args.adaptive))
     with args.output.open("x", encoding="utf8") as stream:
         json.dump(result, stream, ensure_ascii=False)

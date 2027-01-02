@@ -87,3 +87,34 @@ def test_reject_stale_index(tmp_path):
     )
     with pytest.raises(ValueError, match="Incompatible"):
         vectors.load_index(path, 0, "abc")
+
+
+@pytest.mark.parametrize(
+    ("mode", "reason"), [("adaptive", "literal_coverage"), ("off", "disabled")]
+)
+async def test_skip_encoder(monkeypatch, tmp_path, mode, reason):
+    def unexpected(*args):
+        pytest.fail("encoder ran")
+
+    monkeypatch.setattr(vectors, "nearest", unexpected)
+    t = Trace("metadata")
+    c = {("en", "wiki"): dict(exact=["Example"])}
+    await vectors.supplement(tmp_path, [{"id": "en"}], "Area of Example?", c, t, None, mode)
+    assert not t.data["vectors"]["attempted"]
+    assert t.data["vectors"]["reason"] == reason
+    assert not t.data["searches"]
+
+
+def test_route_guard():
+    rows = [dict(id="en"), dict(id="zh")]
+    c = {("en", "wiki"): dict(exact=["Example"]), ("zh", "page"): dict(exact=["示例"])}
+    q = "中英文条目 示例 和 Example 中的面积"
+    assert vectors.route(rows, q, c, "adaptive") == (False, "literal_coverage")
+    assert vectors.route(rows, q, c, "always")[0]
+    assert vectors.route(rows, "I recall a river. Area of Example?", c, "adaptive")[0]
+    assert vectors.route(rows, "Alias known as Example?", c, "adaptive")[0]
+    assert vectors.route(rows, "Area of Random?", c, "adaptive")[0]
+    c["en", "other"] = dict(exact=["Example"])
+    assert vectors.route(rows, q, c, "adaptive")[0]
+    del c["zh", "page"]
+    assert vectors.route(rows, q, c, "adaptive")[0]

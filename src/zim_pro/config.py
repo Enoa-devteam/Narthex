@@ -13,6 +13,7 @@ class Config(BaseSettings):
     data_dir: Path = Path("/data")
     state_dir: Path = Path("/state")
     vector_dir: Path | None = None
+    vector_policy: Literal["off", "always", "adaptive"] = "always"
     host: str = "127.0.0.1"
     offline: bool = True
     local_engine: Literal["lmstudio", "strata"] = "lmstudio"
