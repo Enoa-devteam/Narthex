@@ -111,7 +111,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--suite", choices=("acceptance48", "acceptance49"), default="acceptance48")
+    suites = ["acceptance48", "acceptance49"]
+    if (ROOT / "protocol410.json").exists():
+        suites.append("acceptance410")
+    parser.add_argument("--suite", choices=suites, default="acceptance48")
     parser.add_argument(
         "--adaptive",
         action="store_true",
