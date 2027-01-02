@@ -254,6 +254,14 @@ RESUME = re.compile(r"[，,。；;？！?!\n]|但是|只[要需查]|而是|\b(?:
 
 def requested_fields(question):
     """Parse each positive clause once, keeping exclusions out of downstream verification."""
+    # "Area" can be the head noun of a remembered location, before the field request.
+    question = re.sub(
+        r"\b(I (?:recall|remember) (?:an?|the) (?:mountainous|forested|urban|rural|"
+        r"geographical|coastal|protected)) area(?= (?:in|near|between|that|which|along)\b)",
+        r"\1 region",
+        question,
+        flags=re.I,
+    )
     positives = []
     for clause in RESUME.split(question):
         positive = EXCLUSION.split(clause, maxsplit=1)[0]
