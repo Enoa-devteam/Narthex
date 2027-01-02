@@ -7,6 +7,7 @@ from collections import Counter
 from .entities import profile_records
 from .library.reader import clean_tree
 from .records import entries
+from .variants import label_variants
 
 LABELS = {
     "formula": r"(?:分子|化[学學])式|(?:chemical |molecular )?formula",
@@ -238,7 +239,7 @@ def table_records(table, number, section, subject):
                     yield record
 
 
-def _mark_variants(article, results):
+def _mark_variants(article, results, captions):
     # A page may collect several variants under different subheadings. Preserve
     # all locators for history, but don't attribute every measurement to the page.
     boxes = {
@@ -249,16 +250,18 @@ def _mark_variants(article, results):
         and f["subject"] == article.title
         and not f.get("ambiguous_subject")
     }
+    if len(boxes) > 1 and all(n in captions for n in boxes):
+        labels = {n: (captions[n],) for n in boxes}
+        if len(set(labels.values())) > 1:
+            boxes = labels
     if len(set(boxes.values())) > 1:
-        for fact in results:
-            section = boxes.get(fact["locator"].get("table"))
-            if section and section[-1].casefold() != article.title.casefold():
-                fact["ambiguous_subject"] = True
+        label_variants(article, results, boxes)
 
 
 def extract(article, *, profiles=False):
     results = []
     headings = {}
+    captions = {}
     table = paragraph = 0
     try:
         root = clean_tree(article.content)
@@ -277,6 +280,13 @@ def extract(article, *, profiles=False):
                 )
             if node.tag == "table":
                 table += 1
+                caption = node.css_first("caption") or node.css_first("tr")
+                if caption:
+                    label = text(caption)
+                    if len(label) <= 90 and re.match(
+                        re.escape(article.title) + r"[-–— (（][\w-]+", label, re.I
+                    ):
+                        captions[table] = label
                 for fact in table_records(node, table, section, article.title):
                     results.append(fact)
                     if len(results) >= MAX_FIELDS:
@@ -348,7 +358,7 @@ def extract(article, *, profiles=False):
     except (AttributeError, ValueError, TypeError, RuntimeError, KeyError, UnicodeError):
         return [], "article"
     # Prefer the labeled value within one source, independent of DOM order.
-    _mark_variants(article, results)
+    _mark_variants(article, results, captions)
     compositions = [
         atom_counts(f["value"])
         for f in results
@@ -397,7 +407,11 @@ def enrich(item, article):
             )
         ):
             line = r["quote"]
-            if r["property"] != "family" and line not in lines and len(line) <= 100:
+            if (
+                r["property"] != "family"
+                and line not in lines
+                and len(line) <= (225 if r.get("variant") else 100)
+            ):
                 lines.append(line)
     if lines:
         item["excerpt"] = ("\n".join(lines[:8]) + "\n\n" + item["excerpt"])[:2400]
