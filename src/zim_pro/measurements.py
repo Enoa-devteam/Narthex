@@ -56,6 +56,26 @@ def readings(label, raw, property_name, subject, where, when):
 
 
 def condition_matches(question, fact):
+    if fact["property"] == "elevation":
+        datums = re.findall(
+            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)", question, re.I
+        )
+        return all(d.casefold() == fact.get("qualifier", "").casefold() for d in datums)
+    if regions := fact.get("partitions"):
+        selected = [
+            r
+            for r in regions
+            if re.search(
+                (r"(?<![a-z])" + re.escape(r) + r"(?![a-z])") if r.isascii() else re.escape(r),
+                question,
+                re.I,
+            )
+        ]
+        if not selected and re.search(
+            r"\b(?:in|within|section|region|sector)\b|分区|分區|局部", question, re.I
+        ):
+            return False
+        return len(selected) <= 1 and fact["qualifier"] == next(iter(selected), "")
     if fact["property"] == "density" and fact.get("unit") not in {
         "g/cm³",
         "g/cm3",
