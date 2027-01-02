@@ -63,7 +63,10 @@ def condition_matches(question, fact):
     qualifier = fact.get("subqualifier", fact.get("qualifier", ""))
     if fact["property"] == "elevation":
         datums = re.findall(
-            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)", question, re.I
+            r"\b(?:NAVD|NGVD) \d{2}\b|above sea level \([A-Z]{2,6}\)"
+            r"|\babove (?:NHN|NN|HN)\b|\((?:AA|NHN|NN|HN)\)",
+            question,
+            re.I,
         )
         return all(d.casefold() == qualifier.casefold() for d in datums)
     if regions := fact.get("partitions"):

@@ -37,7 +37,7 @@ AREA = {
 UNIT = r"(?:(?:km|mi|m)\s*[²2]|sq mi|[A-Za-z一-龥]+)"
 READING = re.compile(
     rf"(?P<value>{NUMBER})(?:\s*(?:–|—|to|至)\s*(?P<end>{NUMBER}))?\s*(?P<unit>{UNIT})"
-    r"(?:\s+(?P<level>above sea level \([A-Z]{2,6}\)))?"
+    r"(?:\s+(?P<level>above sea level \([A-Z]{2,6}\)|above (?:NHN|NN|HN)|\((?:AA|NHN|NN|HN)\)))?"
     rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})"
     r"(?:\s+(?P<inches>\d{1,2})\s+in)?\s*[)）])"
     rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"

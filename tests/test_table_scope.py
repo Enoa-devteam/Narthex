@@ -61,3 +61,17 @@ def test_nested_partition_remains_distinct_from_parent():
     assert not any(
         condition_matches("Area of Example in Outer district in North?", r) for r in facts
     )
+
+
+def test_vertical_reference_binds_only_to_elevation():
+    from zim_pro.geography import measurements
+    from zim_pro.measurements import condition_matches
+
+    for raw in ["42 m above NHN", "42 m above NN", "42 m (AA) (138 ft)"]:
+        fact = measurements("Elevation", raw, "Example", {})[0]
+        assert fact["qualifier"] in raw and fact["qualifier"]
+        assert condition_matches("Elevation of Example?", fact)
+        assert not condition_matches("Elevation above HN?", fact)
+        assert not measurements("Average depth", raw, "Example", {})
+    assert not measurements("Elevation", "42 m (AA) NAVD 88", "Example", {})
+    assert not measurements("Elevation", "42 m (OTHER) (138 ft)", "Example", {})
