@@ -80,6 +80,32 @@ def validate47(cases, conflicts):
     _validate_frozen(cases, conflicts, old, FROZEN47)
 
 
+FROZEN48 = "62110083ec31b4e1678b4d44175ec095a6b2238294da62484ec39d6b5c736c12"
+PROTOCOL48 = "ff0241f472bd523f5c2e6f5b8789c2387dca5f8d7a7c8c88173afe2e8f4b4e1a"
+
+
+def protocol_for(suite):
+    if suite != "acceptance48":
+        return PROTOCOL
+    spec = json.loads((ROOT / "protocol48.json").read_text(encoding="utf8"))
+    if hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest() != PROTOCOL48:
+        raise ValueError("Geographic protocol changed")
+    return spec
+
+
+def validate48(cases, conflicts):
+    protocol_for("acceptance48")
+    old = [c for suffix in ("", "45", "46", "47") for c in load("acceptance" + suffix)]
+    _validate_frozen(cases, conflicts, old, FROZEN48)
+
+
+def verify_hash(path, spec):
+    if "sha256" in spec:
+        with path.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != spec["sha256"]:
+                raise ValueError("Archive digest mismatch")
+
+
 def replay_conflicts(suite, cases):
     if suite == "acceptance":
         validate(load("regression"), cases)
@@ -87,6 +113,7 @@ def replay_conflicts(suite, cases):
     source, check = {
         "acceptance45": ("conflicts45", validate45),
         "acceptance46": ("conflicts46", validate46),
+        "acceptance48": ("conflicts48", validate48),
         "acceptance47": ("conflicts47", validate47),
     }[suite]
     ledger = load(source)
@@ -136,28 +163,37 @@ def make_conflicts(directory, rows=None):
     return target
 
 
-def verify(directory):
+def verify(directory, *, geography=False):
     from libzim.reader import Archive
 
     from zim_pro.library.reader import html_to_text, read_article
 
     archives = {}
     for key in ("zh", "en"):
-        spec = PROTOCOL["archives"][key]
+        spec = protocol_for("acceptance48" if geography else "acceptance")["archives"][key]
+        verify_hash(directory / spec["file"], spec)
         a = Archive(str(directory / spec["file"]))
         if str(a.uuid) != spec["uuid"] or a.get_metadata("Date").decode() != spec["date"]:
             raise ValueError(f"Wrong snapshot: {key}")
         archives[key] = a
     conflicts = {
         r["path"]: r["text"]
-        for r in load("conflicts") + load("conflicts45") + load("conflicts46") + load("conflicts47")
+        for r in load("conflicts")
+        + load("conflicts45")
+        + load("conflicts46")
+        + load("conflicts47")
+        + load("conflicts48")
     }
     for row in (
-        load("acceptance")
-        + load("acceptance45")
-        + load("acceptance46")
-        + load("acceptance47")
-        + load("regression")
+        load("acceptance48")
+        if geography
+        else (
+            load("acceptance")
+            + load("acceptance45")
+            + load("acceptance46")
+            + load("acceptance47")
+            + load("regression")
+        )
     ):
         for lang, path in row["sources"]:
             if lang == "synthetic":
@@ -174,7 +210,18 @@ def verify(directory):
             for key, value in row["fields"].items():
                 if key == "name" and value == "钨" and lang == "en":
                     value = "Tungsten"
-                if key == "number" or key == "neutrons":
+                if key in row.get("units", {}):
+                    unit = row["units"][key]
+                    pattern = {
+                        "m": r"(?:米|m)",
+                        "ft": r"(?:英尺|ft)",
+                        "km²": r"(?:平方公里|km\s*2)",
+                    }[unit]
+                    present = re.search(
+                        r"(?<![\d,.])" + re.escape(value) + r"\s*" + pattern + r"(?![a-zA-Z0-9])",
+                        unicodedata.normalize("NFKC", text),
+                    )
+                elif key == "number" or key == "neutrons":
                     present = re.search(r"(?<![0-9])" + value + r"(?![0-9])", text)
                 elif key == "symbol":
                     present = re.search(r"(?<![A-Za-z])" + value + r"(?![A-Za-z])", text)
@@ -186,6 +233,7 @@ def verify(directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--geography", type=Path)
     parser.add_argument("--data", type=Path)
     parser.add_argument("--build-conflicts", type=Path)
     args = parser.parse_args()
@@ -193,7 +241,11 @@ if __name__ == "__main__":
     validate45(load("acceptance45"), load("conflicts45"))
     validate46(load("acceptance46"), load("conflicts46"))
     validate47(load("acceptance47"), load("conflicts47"))
-    print("Seven regression and four 100-case banks validated")
+    validate48(load("acceptance48"), load("conflicts48"))
+    if args.geography:
+        verify(args.geography, geography=True)
+        print("Geography references and units verified")
+    print("Seven regression and five 100-case banks validated")
     if args.data:
         verify(args.data)
         print("All positive references resolved with matching fields")

@@ -1,0 +1,48 @@
+{
+  "version": "p4.8",
+  "archives": {
+    "zh": {
+      "file": "wikipedia_zh_geography_nopic_2026-12.zim",
+      "book": "wikipedia_zh_geography_nopic",
+      "date": "2026-12-13",
+      "uuid": "107436a7-5d53-3965-fb2c-9e4c1bc0bedd",
+      "sha256": "05928c220ef0009019739c4fe4a8603340fbec81023f47ade3348ee17d4e607a"
+    },
+    "en": {
+      "file": "wikipedia_en_geography_nopic_2026-10.zim",
+      "book": "wikipedia_en_geography_nopic",
+      "date": "2026-10-12",
+      "uuid": "a287c053-2392-ff3e-24c2-d76461d9b945",
+      "sha256": "eb8e7c2d91fef97c3c6578c52b98894129afeaed58f1f2ec72543db2d61ad1e3"
+    },
+    "synthetic": {
+      "book": "narthex_conflicts",
+      "file": "narthex_conflicts_2026-12.zim",
+      "date": "2026-12-31",
+      "source": "conflicts48.jsonl"
+    }
+  },
+  "trials": [
+    "app_cold",
+    "warm",
+    "warm"
+  ],
+  "new_session_per_trial": true,
+  "web": "off",
+  "baseline": {
+    "model": "google/gemma-4-e4b",
+    "context": 12288,
+    "temperature": 0.1,
+    "reasoning_effort": "none",
+    "historical_trials": 1
+  },
+  "failure_conditions": {
+    "zh": "B02/B03 保留原问。钨初排 25/39，加权 26，精读上限 24。第 6 族误作原子序数 6。",
+    "en": "对照组必须保留符号和序数，回答与出处均使用英文。",
+    "cross": "B04 漏中文名。仅搜英文包，中文回答须含钨。",
+    "fuzzy": "B04 回答语言错误。必须给灯丝用途依据。",
+    "pair": "B05 只引英文或多报来源。两本分别提供可核对的直接证据。",
+    "miss": "B06 虚构日期须拒答。不得给出日期。",
+    "outside": "B06 不得把模型记忆中的行动名当作馆藏结论。"
+  }
+}
