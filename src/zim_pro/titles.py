@@ -21,7 +21,7 @@ def literal_subjects(question):
     if pair:
         names.extend(pair.groups())
     match = re.search(
-        r"\b(?:formula|melting point|boiling point|atomic number|symbol)"
+        r"\b(?:formula|melting point|boiling point|atomic number|symbol|elevation|area|depth)"
         r"(?: is listed)? (?:for|of) (?:anhydrous )?([\w][\w,\-–'’() ]{0,63})(?=[?.!]|$)",
         question,
         re.I,

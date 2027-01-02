@@ -127,6 +127,10 @@ NAMES = (
     ("鿫", "鿫", "Oganesson"),
 )
 FIELDS = {
+    "elevation": r"海拔|\belevation\b",
+    "mean_depth": r"平均深度|\b(?:average|mean) depth\b",
+    "max_depth": r"最大深度|\bmax(?:imum|\.) depth\b",
+    "area": r"面[积積]|\barea\b",
     "symbol": r"(?:元素|化[学學])?符[号號]|\bsymbol\b",
     "atomic_number": (
         r"原子(?:序[数數号號]|[编編][号號])|"
