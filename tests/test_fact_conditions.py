@@ -58,3 +58,23 @@ def test_dual_titles_are_separately_required_and_attributed():
     other = page("CH4", label="Formula", n=2)
     assert adjudicate(q, [a, other], "searched")["status"] == "conflict"
     assert not adjudicate(q, [dict(a, title="外部"), dict(b, title="Other")], "searched")["claims"]
+
+
+def test_reaction_products_are_not_parent_formulas():
+    html = (
+        "<table><tr><th>Formula</th><td>H2O</td></tr></table>"
+        "<p>Sample can be converted to another compound with the formula NaCl.</p>"
+    )
+    p = dict(n=1, title="Sample", path="Sample", edition={"uuid": "v"}, excerpt="")
+    enrich(p, Article("Sample", "Sample", "text/html", html.encode()))
+    result = adjudicate("Formula of Sample?", [dict(p, body=p["excerpt"])], "searched")
+    assert [c["value"] for c in result["claims"]] == ["H2O"]
+
+
+def test_single_element_formula_requires_exact_table_value():
+    for raw in ["C", "Pd"]:
+        p = page(raw, label="Chemical formula")
+        assert adjudicate("Formula of Sample?", [p], "searched")["claims"][0]["value"] == raw
+    for raw in ["Xx", "C or O"]:
+        p = page(raw, label="Formula")
+        assert not adjudicate("Formula of Sample?", [p], "searched")["claims"]

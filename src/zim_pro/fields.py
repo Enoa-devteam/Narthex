@@ -120,6 +120,8 @@ def parse_cell(label, raw, subject, where, when):
         return
     if key == "formula":
         value = formula_value(raw)
+        if where.get("kind") == "cell" and raw.strip() in ELEMENTS:
+            value = raw.strip()
         if not value:
             return
         return dict(
@@ -304,7 +306,10 @@ def extract(article, *, profiles=False):
                     if match and re.match(r"\s*[≡≣=∼~\-–−+#/·⁻⁺]", content[match.end() :]):
                         match = None
                     if match and not re.search(
-                        r"[。；;]|不是|不为|\bnot\b", content[: match.start()]
+                        r"[。；;]|不是|不为|转化|生成|反应|產生|产生|\b(?:not|reacts?|converted|"
+                        r"produces?|forms?|yields?|gives?|derivatives?|products?)\b",
+                        content[: match.start()],
+                        re.I,
                     ):
                         loc = dict(
                             kind="paragraph",
