@@ -101,6 +101,30 @@ NAMES = (
     ("镤", "鏷", "Protactinium"),
     ("镎", "錼", "Neptunium"),
     ("钚", "鈽", "Plutonium"),
+    ("镅", "鋂", "Americium"),
+    ("锔", "鋦", "Curium"),
+    ("锫", "鉳", "Berkelium"),
+    ("锎", "鉲", "Californium"),
+    ("锿", "鑀", "Einsteinium"),
+    ("镄", "鐨", "Fermium"),
+    ("钔", "鍆", "Mendelevium"),
+    ("锘", "鍩", "Nobelium"),
+    ("铹", "鐒", "Lawrencium"),
+    ("𬬻", "鑪", "Rutherfordium"),
+    ("𬭊", "𨧀", "Dubnium"),
+    ("𬭳", "𨭎", "Seaborgium"),
+    ("𬭛", "𨨏", "Bohrium"),
+    ("𬭶", "𨭆", "Hassium"),
+    ("鿏", "䥑", "Meitnerium"),
+    ("𫟼", "鐽", "Darmstadtium"),
+    ("𬬭", "錀", "Roentgenium"),
+    ("鿔", "鎶", "Copernicium"),
+    ("鿭", "鉨", "Nihonium"),
+    ("𫓧", "鈇", "Flerovium"),
+    ("镆", "鏌", "Moscovium"),
+    ("𫟷", "鉝", "Livermorium"),
+    ("鿬", "鿬", "Tennessine"),
+    ("鿫", "鿫", "Oganesson"),
 )
 FIELDS = {
     "symbol": r"(?:元素|化[学學])?符[号號]|\bsymbol\b",
@@ -137,10 +161,14 @@ def matches(text):
                 # Require a boundary or a grammatical cue on BOTH sides. Keep
                 # longer aliases intact, e.g. 水银 must never also identify 银.
                 left = (
-                    r"(?<![\u3400-\u9fff])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
-                    r"|(?<=给出)|(?<=給出)|(?<=列出)|(?<=查询)|(?<=查詢)|(?<=查证)|(?<=查證)"
+                    r"(?<![\u3400-\u9fff\U00020000-\U000323af])|(?<=元素)|(?<=核对)|(?<=查)|(?<=[问和与及是])"
+                    r"|(?<=给出)|(?<=給出)|(?<=列出)|(?<=查询)|(?<=查詢)"
+                    r"|(?<=查证)|(?<=查證)|(?<=核实)|(?<=核實)"
                 )
-                right = r"(?![\u3400-\u9fff])|(?=元素|原子|化学|符号|[的在和与及是])"
+                right = (
+                    r"(?![\u3400-\u9fff\U00020000-\U000323af])"
+                    r"|(?=元素|原子|化学|符号|[的在和与及是])"
+                )
                 pattern = rf"(?:{left}){term}(?:{right})"
             else:
                 pattern = term
@@ -228,7 +256,7 @@ def requested_fields(question):
 
 
 def analyse(question, rows):
-    language = "zh" if re.search(r"[\u3400-\u9fff]", question) else "en"
+    language = "zh" if re.search(r"[\u3400-\u9fff\U00020000-\U000323af]", question) else "en"
     answer = language
     search = []
     both = re.search(

@@ -47,6 +47,8 @@ def match_claim(claim, pages):
         return None
     bound = [f for f in page["records"] if f["quote"] in page["body"]][:12]
     for fact in bound:
+        if fact.get("ambiguous_subject"):
+            continue
         if any(fact.get(k, "") != claim.get(k, "") for k in KEYS):
             continue
         quote = fact.get("quote", "")
@@ -224,6 +226,18 @@ def adjudicate(question, pages, state, *, missing=()):
     intent = analyse(question, [])
     zh = intent.answer_language == "zh"
     wanted = {k for k in intent.fields if k in LABELS}
+    # A common noun inside a complete multi-word entity name is not an
+    # additional request for a periodic table attribute.
+    if "group" in wanted:
+        outside = question
+        for page in pages:
+            name = page["title"]
+            if re.fullmatch(r"[\w -]+ group", name, re.I) and mentions(question, name):
+                outside = re.sub(
+                    r"(?<![a-z])" + re.escape(name) + r"(?![a-z])", " ", outside, flags=re.I
+                )
+        if "group" not in analyse(outside, []).fields:
+            wanted.discard("group")
     if FILAMENT.search(question):
         wanted.discard("melting_point")
         wanted.add("use")
