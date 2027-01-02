@@ -8,6 +8,7 @@ from collections import defaultdict
 from .clues import REQUEST_DESCRIPTION
 from .coverage import FILAMENT, PAIR
 from .entities import REQUEST, identity_evidence, supporting_families
+from .equivalence import comparable, composition_only
 from .intent import NAMES, analyse, matches
 from .variants import clarification, selection
 
@@ -349,16 +350,14 @@ def adjudicate(question, pages, state, *, missing=()):
             key = (c["source_id"], *(c[k] for k in KEYS))
             claims.setdefault(key, c)
     claims = list(claims.values())
-    values = defaultdict(set)
+    values = defaultdict(list)
     covered = set()
     by_number = {p["n"]: p for p in pages}
     pair = paired_titles(question, pages)
     for c in claims:
         lang = by_number[c["n"]]["edition"].get("language", "")
         covered.add((c["property"], lang))
-        values[("paired" if pair else subjects(question, c["subject"])), c["property"]].add(
-            (c["value"], c["unit"], c["when"], c["qualifier"])
-        )
+        values[("paired" if pair else subjects(question, c["subject"])), c["property"]].append(c)
     gap = wanted - {c["property"] for c in claims}
     if PAIR.search(question):
         for k in wanted:
@@ -372,7 +371,10 @@ def adjudicate(question, pages, state, *, missing=()):
         status = state
     elif claims:
         status = "partial" if gap or missing else "supported"
-    if any(len(v) > 1 for v in values.values()):
+    composition = any(composition_only(group) for group in values.values())
+    if composition and status == "supported":
+        status = "partial"
+    if any(len({comparable(c) for c in group}) > 1 for group in values.values()):
         status = "conflict"
     if not claims:
         return dict(
@@ -424,6 +426,12 @@ def adjudicate(question, pages, state, *, missing=()):
             sentence = f"{subject}的{label}为 {amount}"
         else:
             sentence = f"The {label} of {subject} is {amount}"
+        if composition and c["property"] == "formula":
+            context += (
+                "（仅元素组成相符，不能据此确认同一异构体）"
+                if zh
+                else " (same composition only, isomer identity unverified)"
+            )
         citations[sentence + context].setdefault(n, c["fragment_id"])
     lines = [
         line + " " + "".join(f"[{n}]" for n in numbers) + ("。" if zh else ".")
