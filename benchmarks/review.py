@@ -95,6 +95,7 @@ def aggregate(report):
         "acceptance49",
         "acceptance410",
         "acceptance411",
+        "acceptance412",
     ):
         raise ValueError("Require a matching real acceptance replay with --passages")
     cases = load(suite)

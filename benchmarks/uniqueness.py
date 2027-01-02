@@ -11,7 +11,7 @@ def audit(cases, leads):
     keys = {
         c["id"]: [s.casefold() for s in (c.get("anchors") or [c.get("alias")])]
         for c in cases
-        if c["category"] in ("alias", "fuzzy")
+        if c["category"] in ("alias", "fuzzy", "ambiguity")
     }
     aliases = {
         c["id"]: re.compile(
@@ -30,7 +30,7 @@ def audit(cases, leads):
     return {
         c["id"]: sorted(hits[c["id"]])
         for c in cases
-        if c["id"] in keys and hits[c["id"]] != {c["sources"][0][1]}
+        if c["id"] in keys and hits[c["id"]] != {path for _, path in c["sources"]}
     }
 
 
@@ -69,17 +69,28 @@ def main():
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument(
+        "--suite", choices=["acceptance411", "acceptance412"], default="acceptance411"
+    )
     args = parser.parse_args()
-    suite = "acceptance411"
+    suite = args.suite
     cases = load(suite)
     replay_conflicts(suite, cases)
     spec = protocol_for(suite)["archives"]["en"]
     path = args.directory / spec["file"]
     verify_hash(path, spec)
-    failures = audit(cases, leads(Archive(str(path)), cases))
+    archive = Archive(str(path))
+    if suite == "acceptance412":
+        from .bank import challenges
+        from .challenge import check_sources
+
+        extra = challenges()
+        check_sources(args.directory, cases, extra)
+        cases = cases + extra
+    failures = audit(cases, leads(archive, cases))
     if failures:
         raise ValueError(f"Review ambiguous or missing clues before replay: {failures}")
-    print("Unique lead matches for all 30 alias and description cases")
+    print("Lead matches agree with the expected source sets")
 
 
 if __name__ == "__main__":
