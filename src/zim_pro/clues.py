@@ -3,6 +3,7 @@
 import re
 
 from .intent import NAMES
+from .relations import related
 
 # Map observations, not entities. Repetition and translated synonyms each count once.
 FACETS = """
@@ -303,6 +304,8 @@ def consistent(question, quote, stop):
         return False
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
         return False
+    if REQUEST_DESCRIPTION.search(question) and not related(question, quote):
+        return False
     if not feature_matches(question, quote):
         return False
     parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
@@ -329,11 +332,7 @@ def consistent(question, quote, stop):
     ):
         if not wanted <= evidence:
             return False
-        rank = r"\b(?:(second|third|fourth|fifth|sixth|"
-        rank += r"seventh|eighth|ninth|tenth|\d+(?:nd|rd|th))[- ]+)?"
-        rank += r"(largest|smallest|highest|deepest|longest|most|least)\b"
-        if set(re.findall(rank, question.lower())) - set(re.findall(rank, quote.lower())):
-            return False
+
     for choices in OPPOSITES:
         group = set(choices)
         if wanted & group and evidence & group and not common & group:
