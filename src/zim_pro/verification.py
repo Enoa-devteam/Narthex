@@ -9,6 +9,8 @@ from .clues import REQUEST_DESCRIPTION
 from .coverage import FILAMENT, PAIR
 from .entities import REQUEST, identity_evidence, supporting_families
 from .equivalence import comparable, composition_only
+from .event_dates import YEAR, attribute_years
+from .event_dates import event_year as event_year
 from .intent import NAMES, analyse, matches
 from .variants import clarification, selection
 
@@ -153,20 +155,6 @@ def mentions(text, name):
     return name in text
 
 
-def event_year(question, quote, year):
-    """A location between an event and its year must stay in the same clause."""
-    event = re.compile(
-        rf"\b(designed|discovered|invented|introduced|synthesized)"
-        rf"(?: at [\w -]{{1,50}}?)? in {year}\b",
-        re.I,
-    )
-
-    def actions(text):
-        return {m[1].casefold() for m in event.finditer(text)}
-
-    return bool(actions(question) & actions(quote))
-
-
 def observations(question, pages, wanted):
     from .measurements import condition_matches
 
@@ -193,6 +181,11 @@ def observations(question, pages, wanted):
             if not proof:
                 continue
             if identity_evidence(question, fact):
+                if (
+                    fact.get("qualifier") == "lead"
+                    and attribute_years(question, fact["quote"]) is None
+                ):
+                    continue
                 candidates[n] = (title, proof)
                 break
             for family in supporting_families(question, fact, page["records"]):
@@ -281,24 +274,25 @@ def observations(question, pages, wanted):
                     yield families[page["n"]]
         elif (aliases in NAMES and not named) or not any(mentions(question, s) for s in aliases):
             continue
-        years = re.findall(r"(?<!\d)(?:19|20)\d\d(?!\d)", question)
-        # An event in the identifying description can be dated without the
-        # requested attribute itself being a time series. Require the date
-        # inside the validated introduction, never merely in a model query.
-        if len(years) == 1 and candidates and "date" not in wanted:
+        years = YEAR.findall(question)
+        if years and candidates and "date" not in wanted:
             proof = candidates[page["n"]][1]
-            if (
-                proof
-                and proof.get("qualifier") == "lead"
-                and any(
-                    f["property"] == "name"
-                    and event_year(question, f["quote"], years[0])
-                    and digest([proof["source_id"], f["locator"], f["quote"]])
-                    == proof["fragment_id"]
-                    for f in page["records"]
+            if proof and proof.get("qualifier") == "lead":
+                intro = next(
+                    (
+                        f["quote"]
+                        for f in page["records"]
+                        if f["property"] == "name"
+                        and digest([proof["source_id"], f["locator"], f["quote"]])
+                        == proof["fragment_id"]
+                    ),
+                    "",
                 )
-            ):
-                years = []
+                years = attribute_years(question, intro)
+                if years is None:
+                    continue
+        if len(set(years)) > 1:
+            continue
         selected = selection(question, page["records"])
         for fact in page["records"]:
             if selected is not None and (not selected or fact.get("variant") != selected):
