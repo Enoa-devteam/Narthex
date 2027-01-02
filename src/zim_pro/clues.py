@@ -4,6 +4,7 @@ import re
 
 from .intent import NAMES
 from .relations import related
+from .waterways import translated_relation
 
 # Map observations, not entities. Repetition and translated synonyms each count once.
 FACETS = """
@@ -310,6 +311,10 @@ def consistent(question, quote, stop):
         return False
     if REQUEST_DESCRIPTION.search(question) and not related(question, quote):
         return False
+    if REQUEST_DESCRIPTION.search(question):
+        relation = translated_relation(question, quote)
+        if relation is not None:
+            return relation
     if not feature_matches(question, quote):
         return False
     parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
