@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from .. import ai, coverage, evidence, local_model, providers, retrieval, websearch
+from .. import ai, coverage, evidence, local_model, providers, retrieval, semantic, websearch
 from ..anchors import destinations
 from ..context import Context, get_context, require_admin
 from ..guard import INSTRUCTION, Review, collect, render, supplement
@@ -806,6 +806,12 @@ async def ask(body: Question, ctx: Context = Depends(get_context)) -> StreamingR
                     if policy.ambiguous or policy.requested:
                         # get_settings() returns a fresh dictionary for this request only.
                         settings["web_mode"] = "off"
+                    elif strict:
+                        async for ping, _ in _with_heartbeat(
+                            semantic.reorder(provider, model, question, passages, trace)
+                        ):
+                            if ping:
+                                yield ping
                     sources = ai.library_sources(passages)
                     saved_sources = sources
                     enough = ai.library_is_enough(sources)

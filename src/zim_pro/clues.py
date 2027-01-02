@@ -114,6 +114,47 @@ root 根部
 bark 树皮 樹皮
 extract extracted 提取
 america 美国 美國
+mountain mountains 山峰 高山
+range 山脉 山脈
+volcano 火山
+island 岛屿 島嶼
+lake 湖泊
+river 河流
+freshwater 淡水
+salt 盐水 鹽水
+border 边界 邊界
+northern 北部
+southern 南部
+eastern 东部 東部
+western 西部
+national 国家 國家
+park 公园 公園
+glacier 冰川
+peninsula 半岛 半島
+reservoir 水库 水庫
+coast 海岸
+strait 海峡 海峽
+bay gulf inlet embayment 海湾 海灣
+basin 盆地
+desert 沙漠
+plain 平原
+valley 山谷
+plateau 高原
+grassland 草原
+tropical 热带 熱帶
+polar 极地 極地
+cold 寒冷
+arid 干旱 乾旱
+continent 大陆 大陸
+archipelago 群岛 群島
+marine 海洋
+marginal 边缘 邊緣
+populated 人口
+southernmost 最南端
+northernmost 最北端
+easternmost 最东端 最東端
+westernmost 最西端
+between 之间 之間
 """.strip().splitlines()
 WORDS = {s: row.split()[0] for row in FACETS for s in row.split()}
 # Expand phrases before individual Han matches. A compound observation can
@@ -145,6 +186,8 @@ substance listed article include class group belongs consists containing contain
 )
 OPPOSITES = (
     ("solid", "liquid", "gas"),
+    ("southernmost", "northernmost"),
+    ("easternmost", "westernmost"),
     ("soluble", "insoluble"),
     ("organic", "inorganic"),
     ("white", "black"),
@@ -175,11 +218,92 @@ def cues(text):
     return output
 
 
+FEATURES = {
+    "bay",
+    "peninsula",
+    "lake",
+    "island",
+    "archipelago",
+    "mountain",
+    "river",
+    "volcano",
+    "reservoir",
+    "desert",
+    "glacier",
+    "plateau",
+    "continent",
+    "strait",
+    "valley",
+    "basin",
+}
+FEATURE_END = re.compile(
+    "("
+    + "|".join(
+        sorted(
+            (re.escape(k) for k, v in WORDS.items() if v in FEATURES and not k.isascii()),
+            key=len,
+            reverse=True,
+        )
+    )
+    + r")(?=[，。！？；]|$)"
+)
+
+
+def between_matches(question, quote):
+    """Both endpoints must be grounded. A shared feature type is not a place name."""
+    rel = re.search(r"([^，。；!?！？]{1,80}?)(?:之间|之間)", question)
+    if not rel or not re.search("[A-Za-z]{3,}", quote):
+        return True
+    phrase = re.split(r"位[于於]|坐落[于於]|记得是|記得是|在", rel[1])[-1]
+    parts = [p.strip() for p in re.split("[与與和及、]", phrase)]
+    if len(parts) != 2 or any(not p for p in parts):
+        return False
+
+    def endpoint(name):
+        if name in WORDS and WORDS[name] in FEATURES:
+            return r"(?:an? |the )?" + re.escape(WORDS[name])
+        return re.escape(name)
+
+    a, b = map(endpoint, parts)
+    return bool(
+        re.search(
+            r"\bbetween\s+(?:" + a + r"\s+and\s+" + b + "|" + b + r"\s+and\s+" + a + r")(?!\w)",
+            quote,
+            re.I,
+        )
+    )
+
+
+def feature_matches(question, quote):
+    """For a named feature type, require its definition, not a nearby place mention."""
+    if not REQUEST_DESCRIPTION.search(question):
+        return True
+    if not between_matches(question, quote):
+        return False
+    target = FEATURE_END.search(question)
+    if not target:
+        return True
+    # Cross-language place descriptions need a class in the defining clause.
+    definition = re.search(r"\b(?:is|are)\s+(?:an?|the)\s+([^,;.]{1,100})", quote, re.I)
+    if not definition:
+        return not re.search(r"[A-Za-z]{3,}", quote)
+    head = re.split(
+        r"\b(?:of|in|on|between|near|lying|located|situated|with)\b",
+        definition[1],
+        maxsplit=1,
+        flags=re.I,
+    )[0]
+    kinds = cues(head) & FEATURES
+    return WORDS[target[1]] in kinds
+
+
 def consistent(question, quote, stop):
     """Require several distinct matches in a single source and reject incompatible cues."""
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", question, re.I):
         return False
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
+        return False
+    if not feature_matches(question, quote):
         return False
     parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
     if parent and not re.search(
@@ -199,6 +323,17 @@ def consistent(question, quote, stop):
     wanted = cues(question) - stop
     evidence = cues(quote)
     common = wanted & evidence
+    # Geographic superlatives and ordinal ranks are constraints, not loose keywords.
+    if REQUEST_DESCRIPTION.search(question) and re.search(
+        r"\b(?:area|elevation|depth)\b", question, re.I
+    ):
+        if not wanted <= evidence:
+            return False
+        rank = r"\b(?:(second|third|fourth|fifth|sixth|"
+        rank += r"seventh|eighth|ninth|tenth|\d+(?:nd|rd|th))[- ]+)?"
+        rank += r"(largest|smallest|highest|deepest|longest|most|least)\b"
+        if set(re.findall(rank, question.lower())) - set(re.findall(rank, quote.lower())):
+            return False
     for choices in OPPOSITES:
         group = set(choices)
         if wanted & group and evidence & group and not common & group:
