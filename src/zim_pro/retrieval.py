@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import reread
 from . import structure as spans
 from . import titles as title_search
 from .context import Context
@@ -645,8 +646,10 @@ def rank(
             usable.append(item)
         ordered = policy.prioritize(usable, candidates)
     floor = KEEP_SHARE * ordered[0]["score"] if ordered else 0.0
+    if policy:
+        ordered = reread.prioritize(ordered, policy, trace, EXCERPT_CHARS)
     for item in ordered:
-        if item["score"] < floor and len(chosen) >= MIN_SOURCES:
+        if not item.get("_proof") and item["score"] < floor and len(chosen) >= MIN_SOURCES:
             if trace:
                 trace.mark(item["_candidate"], reason="below_floor")
                 continue
@@ -674,8 +677,9 @@ def rank(
     for item in chosen:
         try:
             article = item.pop("article")
-            enrich(item, article)
-            if policy:
+            if "records" not in item:
+                enrich(item, article)
+            if not item.pop("_proof", 0) and policy:
                 promote(item, policy.question)
             item["media"] = media(article, item["row"]["id"])
             item["original"] = source_url(article)
