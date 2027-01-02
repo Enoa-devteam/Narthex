@@ -37,9 +37,13 @@ AREA = {
 UNIT = r"(?:(?:km|mi|m)\s*[²2]|sq mi|[A-Za-z一-龥]+)"
 READING = re.compile(
     rf"(?P<value>{NUMBER})(?:\s*(?:–|—|to|至)\s*(?P<end>{NUMBER}))?\s*(?P<unit>{UNIT})"
-    rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})\s*[)）])"
+    r"(?:\s+(?P<level>above sea level \([A-Z]{2,6}\)))?"
+    rf"(?:(?:\s*[(（]\s*(?P<other>{NUMBER})\s*(?P<scale>{UNIT})"
+    r"(?:\s+(?P<inches>\d{1,2})\s+in)?\s*[)）])"
     rf"|\s+(?P<parallel>{NUMBER})\s*(?P<parallel_scale>{UNIT}))?"
-    r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\))?"
+    r"(?:\s+(?P<datum>(?:NAVD|NGVD) \d{2}))?"
+    r"(?:\s*\(\s*[1-9]\d{0,2}(?:st|nd|rd|th)\s*\)"
+    r"|\s+(?:Ranked [1-9]\d{0,3}(?:st|nd|rd|th)|第[1-9]\d{0,3}))?"
 )
 FACTORS = {
     "m": 1,
@@ -67,6 +71,9 @@ def parse(key, part):
     if not unit or (key != "elevation" and start < 0):
         return
     other = m["other"] or m["parallel"]
+    datum = m["level"] or m["datum"]
+    if datum and (key != "elevation" or (m["level"] and m["datum"])):
+        return
     if m["end"]:
         if other or amount(m["end"]) <= start:
             return
@@ -75,12 +82,23 @@ def parse(key, part):
         scale = units.get((m["scale"] or m["parallel_scale"]).replace(" ", ""))
         if not scale or scale == unit:
             return
-        # Allow rounding to the displayed precision or half a percent on large values.
+        # The secondary value is used only to check the original reading.
         expected = start * FACTORS[unit] / FACTORS[scale]
+        converted = amount(other)
         tolerance = max(Fraction(1, 2 * 10 ** len(other.partition(".")[2])), abs(expected) / 200)
-        if abs(expected - amount(other)) > tolerance:
+        if m["inches"]:
+            if scale != "ft" or not other.isdecimal() or int(m["inches"]) >= 12:
+                return
+            converted += Fraction(int(m["inches"]), 12)
+            tolerance = Fraction(1, 24)
+        elif "." not in other and other.endswith("0"):
+            # Permit rounding to two significant digits only when trailing zeros support it.
+            digits = str(abs(int(converted)))
+            places = min(len(digits) - len(digits.rstrip("0")), max(0, len(digits) - 2))
+            tolerance = max(tolerance, min(Fraction(10**places, 2), abs(expected) / 20))
+        if abs(expected - converted) > tolerance:
             return
-    return value, unit
+    return value, unit, datum
 
 
 def measurements(label, raw, subject, where):
@@ -101,7 +119,7 @@ def measurements(label, raw, subject, where):
         result = parse(key, fragment)
         if not result:
             return []
-        value, unit = result
+        value, unit, datum = result
         start = raw.find(name + ":") if name else 0
         if start < 0:
             start = raw.find(name + "：")
@@ -115,7 +133,7 @@ def measurements(label, raw, subject, where):
                 original=raw,
                 value=value,
                 unit=unit,
-                qualifier=name,
+                qualifier=datum or name,
                 when="",
                 locator=where,
                 partitions=names,

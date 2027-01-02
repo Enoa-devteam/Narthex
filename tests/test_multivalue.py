@@ -44,3 +44,40 @@ def test_partition_and_total():
     ]
     assert not adjudicate("Area of Example in West Bay?", [page], "searched")["claims"]
     assert "North Bay: 9 km²" in page["body"]
+
+
+@pytest.mark.parametrize(
+    "raw", ["60 m (200 ft)", "2.9 m (9 ft 6 in)", "20米（66英尺） 第23", "20 m (66 ft) Ranked 23rd"]
+)
+def test_coarse_conversions_and_ranks(raw):
+    assert measurements("Elevation", raw, "Example", {})[0]["quote"].endswith(raw)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "60 m (210 ft)",
+        "60 m (200.0 ft)",
+        "2.9 m (9 ft 12 in)",
+        "2.9 m (9 ft 1 in)",
+        "2 ft (1 m 1 in)",
+    ],
+)
+def test_conversion_limits(raw):
+    assert not measurements("Elevation", raw, "Example", {})
+
+
+def test_preserve_datum():
+    from zim_pro.measurements import condition_matches
+
+    r = measurements("Elevation", "20 ft (6.1 m) NAVD 88", "Example", {})[0]
+    assert r["qualifier"] == "NAVD 88"
+    assert condition_matches("Elevation NAVD 88", r)
+    assert not condition_matches("Elevation NGVD 29", r)
+    assert (
+        measurements("Elevation", "20 m above sea level (HN) (66 ft)", "Example", {})[0][
+            "qualifier"
+        ]
+        == "above sea level (HN)"
+    )
+    assert not measurements("Max. depth", "20 m (66 ft) NAVD 88", "Example", {})
