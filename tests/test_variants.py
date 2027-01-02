@@ -52,3 +52,17 @@ def test_unparsed_temperature_is_not_a_point_estimate():
 def test_shared_heading_cannot_choose_one_of_two_tables():
     _, page = sample("<table><tr><th>Formula</th><td>KBr</td></tr></table>")
     assert not adjudicate("Formula of second-generation Sample?", [page], "searched")["claims"]
+
+
+def test_distinct_infobox_captions_even_without_sections():
+    for label in ["<caption>Sample-{}</caption>", "<tr><th>Sample-{}</th></tr>"]:
+        html = "".join(
+            "<table>" + label.format(key) + f"<tr><th>Formula</th><td>{value}</td></tr></table>"
+            for key, value in [("1B", "NaCl"), ("1C", "KCl")]
+        )
+        page = dict(n=1, path="Sample", title="Sample", edition={"uuid": "v"}, excerpt="")
+        enrich(page, Article("Sample", "Sample", "text/html", html.encode()))
+        page["body"] = page["excerpt"]
+        assert not adjudicate("Formula of Sample?", [page], "searched")["claims"]
+        verdict = adjudicate("Formula of Sample-1B?", [page], "searched")
+        assert [f["value"] for f in verdict["claims"]] == ["NaCl"]
