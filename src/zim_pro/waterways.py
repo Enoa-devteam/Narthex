@@ -100,7 +100,7 @@ def translated_relation(question, quote):
     # Leave generic feature pairs to the existing feature-type checks.
     if not names and op == "之间":
         return None
-    if any(v not in quote.casefold() for k, v in MODIFIERS.items() if k in clue):
+    if any(not re.search(rf"\b{v}\b", quote, re.I) for k, v in MODIFIERS.items() if k in clue):
         return False
     residue = TOKEN.sub("", clue)
     residue = re.sub(
@@ -152,7 +152,7 @@ def translated_relation(question, quote):
     for clause in clauses:
         # Do not borrow a neighbour's predicate in a later clause.
         clause = re.split(
-            r";|,\s+(?:which|where|while|but)\b|\b(?:near|beside|adjacent to)\b",
+            r";|,\s+which\b|\b(?:where|while|but|near|beside|adjacent to|unlike)\b",
             clause,
             maxsplit=1,
             flags=re.I,
@@ -166,6 +166,10 @@ def translated_relation(question, quote):
             else:
                 sep = {"连接": "and|to|with", "分隔": "and|from", "之间": "and"}[op]
                 sequence = words[0] + rf"\s+(?:{sep})\s+" + words[1]
-            if re.search(rf"\b{PREDICATES[op]}\s+{sequence}\b", clause, re.I):
+            predicate = rf"\b{PREDICATES[op]}\s+{sequence}\b"
+            if op in ("连接", "分隔"):
+                # Keep the predicate attached to the defined feature or an immediate pronoun.
+                predicate = rf"(?:^It (?:is )?|\b{KINDS[kind]}\s+(?:(?:that|which) )?){predicate}"
+            if re.search(predicate, clause, re.I):
                 return True
     return False

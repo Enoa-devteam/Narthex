@@ -44,3 +44,16 @@ def test_never_drop_untranslated_places():
     assert not consistent(
         "记得是连接Alpha和Beta及青峰的海峡。", "X is a strait connecting Alpha and Beta.", STOP
     )
+
+
+@pytest.mark.parametrize(
+    "intro",
+    [
+        "Sample is a strait where a canal connects Alpha and Beta.",
+        "Sample is a strait. A second waterway links Alpha and Beta.",
+        "Sample is a strait with a canal that connects Alpha and Beta.",
+        "Sample is a strait. It passes another strait. It connects Alpha and Beta.",
+    ],
+)
+def test_foreign_predicate_inside_same_introduction(intro):
+    assert not consistent("记得是连接Alpha和Beta的海峡。", intro, STOP)
