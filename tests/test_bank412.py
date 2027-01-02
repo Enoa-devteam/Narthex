@@ -28,9 +28,14 @@ def test_reconcile():
     assert reconcile(data, a, record("Bob"))["final"]["passed"] == ["A"]
     assert reconcile(data, a, b)["final"] is None
     resolution = dict(
-        fingerprint="a", reviewer="C", choices={"1": dict(side="right", reason="Missing source")}
+        fingerprint="a",
+        pair_id=reconcile(data, a, b)["pair_id"],
+        reviewer="C",
+        choices={"1": dict(side="right", reason="Missing source")},
     )
     assert reconcile(data, a, b, resolution)["final"]["failed"] == ["A"]
+    with pytest.raises(ValueError):
+        reconcile(data, b, a, resolution)
     for patch in (dict(fingerprint="b"), dict(choices={}), dict(reviewer="bob")):
         with pytest.raises(ValueError):
             reconcile(data, a, b, dict(resolution, **patch))

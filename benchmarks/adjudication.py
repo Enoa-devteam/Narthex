@@ -1,6 +1,7 @@
 """Reconcile independent reviews. Keep disagreements unscored until explicitly resolved."""
 
 import argparse
+import hashlib
 import json
 import unicodedata
 from pathlib import Path
@@ -29,13 +30,21 @@ def reconcile(data, left, right, resolution=None):
         combined.append(a)
         if decision(a) != decision(b):
             disputes[str(i + 1)] = dict(case=data["items"][i]["case"], left=a, right=b)
-    out = dict(fingerprint=data["fingerprint"], reviews=scores, disputes=disputes, final=None)
+    pair_id = hashlib.sha256(json.dumps([left, right], sort_keys=True).encode()).hexdigest()
+    out = dict(
+        fingerprint=data["fingerprint"],
+        pair_id=pair_id,
+        reviews=scores,
+        disputes=disputes,
+        final=None,
+    )
     if disputes and resolution is None:
         return out
     if resolution is not None:
         choices = resolution["choices"]
         if (
             resolution["fingerprint"] != data["fingerprint"]
+            or resolution.get("pair_id") != pair_id
             or identity(resolution["reviewer"]) in names
             or not isinstance(choices, dict)
             or set(choices) != set(disputes)
