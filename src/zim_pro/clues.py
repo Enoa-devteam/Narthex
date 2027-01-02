@@ -3,6 +3,7 @@
 import re
 
 from .intent import NAMES
+from .landforms import landform
 from .relations import related
 from .waterways import linked_names, translated_relation
 
@@ -316,6 +317,9 @@ def consistent(question, quote, stop):
     if REQUEST_DESCRIPTION.search(question):
         if not linked_names(question, quote):
             return False
+        relation = landform(question, quote)
+        if relation is not None:
+            return relation
         relation = translated_relation(question, quote)
         if relation is not None:
             return relation
