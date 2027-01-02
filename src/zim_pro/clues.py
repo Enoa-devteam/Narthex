@@ -3,6 +3,7 @@
 import re
 
 from .intent import NAMES
+from .relations import related
 
 # Map observations, not entities. Repetition and translated synonyms each count once.
 FACETS = """
@@ -252,12 +253,16 @@ FEATURE_END = re.compile(
 def between_matches(question, quote):
     """Both endpoints must be grounded. A shared feature type is not a place name."""
     rel = re.search(r"([^，。；!?！？]{1,80}?)(?:之间|之間)", question)
-    if not rel or not re.search("[A-Za-z]{3,}", quote):
+    if not rel:
         return True
     phrase = re.split(r"位[于於]|坐落[于於]|记得是|記得是|在", rel[1])[-1]
     parts = [p.strip() for p in re.split("[与與和及、]", phrase)]
     if len(parts) != 2 or any(not p for p in parts):
         return False
+
+    if not re.search("[A-Za-z]{3,}", quote):
+        a, b = map(re.escape, parts)
+        return bool(re.search(rf"(?:{a}[与與和及、]{b}|{b}[与與和及、]{a})(?:之间|之間)", quote))
 
     def endpoint(name):
         if name in WORDS and WORDS[name] in FEATURES:
@@ -303,6 +308,8 @@ def consistent(question, quote, stop):
         return False
     if re.search(r"不是|并非|不含|\b(?:not|never|without)\b", quote, re.I):
         return False
+    if REQUEST_DESCRIPTION.search(question) and not related(question, quote):
+        return False
     if not feature_matches(question, quote):
         return False
     parent = re.search(r"\bsub[- ]?family of ([a-z]+)", question, re.I)
@@ -329,11 +336,7 @@ def consistent(question, quote, stop):
     ):
         if not wanted <= evidence:
             return False
-        rank = r"\b(?:(second|third|fourth|fifth|sixth|"
-        rank += r"seventh|eighth|ninth|tenth|\d+(?:nd|rd|th))[- ]+)?"
-        rank += r"(largest|smallest|highest|deepest|longest|most|least)\b"
-        if set(re.findall(rank, question.lower())) - set(re.findall(rank, quote.lower())):
-            return False
+
     for choices in OPPOSITES:
         group = set(choices)
         if wanted & group and evidence & group and not common & group:
