@@ -155,7 +155,64 @@ def mentions(text, name):
     return name in text
 
 
-def observations(question, pages, wanted):
+def alternatives(question, pages, candidates, zh):
+    """Show competing identities without claiming the requested measurement."""
+    options = {}
+    for page in pages:
+        n = page["n"]
+        if n not in candidates:
+            continue
+        title, proof = candidates[n]
+        if not proof or not re.fullmatch(r"[\w][\w .,()’'·-]{0,99}", title):
+            continue
+        key = title.casefold()
+        if key in options:
+            continue
+        if any(tag not in page["body"] for tag in re.findall(r"[A-Z]{2,}-\d{3,}", question)):
+            continue
+        # Only quote a short, complete location statement from the same bound lead.
+        detail = ""
+        for fact in page["records"]:
+            if (
+                fact["property"] != "name"
+                or fact["subject"] != title
+                or fact.get("qualifier") != "lead"
+                or not identity_evidence(question, fact)
+            ):
+                continue
+            match = re.search(
+                r"(?:^|(?<=\. ))((?:It|The (?:district|town|lake|mountain|village)) "
+                r"(?:lies|is situated|is located) [\w ’',-]{4,100}\.)",
+                fact["quote"],
+            )
+            if not match or re.search(r"\d", match[1]):
+                continue
+            if bound := match_claim(dict(fact, n=n), pages):
+                proof = bound
+                detail = " “" + match[1] + "”"
+                break
+        options[key] = (proof, f"{title}{detail} [{n}]")
+        if len(options) >= 4:
+            break
+    if len(options) < 2:
+        return
+    prompt = (
+        "有多个条目符合描述。请补充具体名称、所在地区或邻近地标，以便区分。"
+        if zh
+        else "Several articles match. Which name, region or nearby landmark did you mean?"
+    )
+    return dict(
+        status="insufficient",
+        search="searched",
+        claims=[],
+        independent_sources=0,
+        clarification=True,
+        choices=[p for p, _ in options.values()],
+        lines=[prompt, *[s for _, s in options.values()]],
+    )
+
+
+def observations(question, pages, wanted, competing=None):
     from .measurements import condition_matches
 
     fuzzy = bool(FILAMENT.search(question))
@@ -195,6 +252,22 @@ def observations(question, pages, wanted):
                     break
             if n in families:
                 break
+    # A contextual mention in a neighbouring lead cannot displace a directly
+    # named article. Alias and description questions still need identity proof.
+    if not (fuzzy or REQUEST.search(question) or REQUEST_DESCRIPTION.search(question)):
+        direct = {
+            n: (t, None)
+            for n, (t, _) in candidates.items()
+            if len(t) > 1
+            and t.casefold() not in ("element", "compound")
+            and re.search(
+                r"\b(?:of|for)\s+(?:the\s+)?" + re.escape(t) + r"\s*(?:[?？.,，。]|$)",
+                question,
+                re.I,
+            )
+        }
+        if direct:
+            candidates = direct
     verified = {n: (t, c) for n, (t, c) in candidates.items() if c}
     if (
         not verified
@@ -215,6 +288,8 @@ def observations(question, pages, wanted):
             if t.casefold() in {s.casefold() for s in REQUEST.search(question).groups() if s}
         }
         if len({t.casefold() for t, _ in candidates.values()}) != 1:
+            if competing is not None:
+                competing.update(verified)
             return
     else:
         candidates = {
@@ -343,8 +418,9 @@ def adjudicate(question, pages, state, *, missing=()):
     ):
         return None  # general questions can still offer an explicitly attributed quotation
     claims = {}
+    competing = {}
     if state in ("searched", "incomplete"):
-        for c in observations(question, pages, wanted):
+        for c in observations(question, pages, wanted, competing):
             key = (c["source_id"], *(c[k] for k in KEYS))
             claims.setdefault(key, c)
     claims = list(claims.values())
@@ -375,6 +451,9 @@ def adjudicate(question, pages, state, *, missing=()):
     if any(len({comparable(c) for c in group}) > 1 for group in values.values()):
         status = "conflict"
     if not claims:
+        if competing and state == "searched" and not missing:
+            if result := alternatives(question, pages, competing, zh):
+                return dict(result, missing=sorted(gap))
         return dict(
             status=status,
             claims=[],
