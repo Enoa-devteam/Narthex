@@ -242,6 +242,17 @@ def consistent(question, quote, stop):
     wanted = cues(question) - stop
     evidence = cues(quote)
     common = wanted & evidence
+    # Geographic superlatives and ordinal ranks are constraints, not loose keywords.
+    if REQUEST_DESCRIPTION.search(question) and re.search(
+        r"\b(?:area|elevation|depth)\b", question, re.I
+    ):
+        if not wanted <= evidence:
+            return False
+        rank = r"\b(?:(second|third|fourth|fifth|sixth|"
+        rank += r"seventh|eighth|ninth|tenth|\d+(?:nd|rd|th))[- ]+)?"
+        rank += r"(largest|smallest|highest|deepest|longest|most|least)\b"
+        if set(re.findall(rank, question.lower())) - set(re.findall(rank, quote.lower())):
+            return False
     for choices in OPPOSITES:
         group = set(choices)
         if wanted & group and evidence & group and not common & group:

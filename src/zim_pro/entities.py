@@ -3,6 +3,7 @@
 import re
 
 from .clues import REQUEST_DESCRIPTION, consistent, cues
+from .titles import literal_subjects
 
 ALIAS = re.compile(r"^(?:other names?|synonyms?|别名|別名|又名)\s*[:：]?\s*", re.I)
 REQUEST = re.compile(
@@ -132,7 +133,9 @@ def identity_evidence(question, fact):
                 re.I,
             )
         )
-    if fact["qualifier"] != "lead":
+    if fact["qualifier"] != "lead" or any(
+        name[:1].isupper() for name in literal_subjects(question)
+    ):
         return False
     if fact.get("subject") and fact["subject"].casefold() in question.casefold():
         # A complete direct title alone is not a request to verify a description.

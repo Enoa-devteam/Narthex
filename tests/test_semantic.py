@@ -87,3 +87,17 @@ def test_geographic_constraints():
     assert consistent("记得是北部的寒冷沙漠和草原", "Northern cold desert and grassland", set())
     assert not consistent("记得是北部的寒冷沙漠和草原", "Northern cold desert", set())
     assert not consistent("最南端的高原和草原", "northernmost plateau and grassland", set())
+
+
+def test_rank_and_named_subject():
+    from zim_pro.clues import consistent
+    from zim_pro.entities import STOP, identity_evidence
+
+    q = "I recall the largest freshwater lake in the region. Give its area."
+    assert not consistent(q, "The second-largest freshwater lake in the region.", STOP)
+    assert not consistent(q, "A large freshwater lake in the region.", STOP)
+    assert consistent(q, "The largest freshwater lake in the region.", STOP)
+    q = "What is the formula of Alpha Blue? Include both units."
+    assert not identity_evidence(
+        q, dict(qualifier="lead", subject="Other", quote="Other and Alpha Blue both have units.")
+    )
