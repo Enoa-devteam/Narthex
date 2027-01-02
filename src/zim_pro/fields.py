@@ -6,6 +6,7 @@ from collections import Counter
 
 from .entities import profile_records
 from .library.reader import clean_tree
+from .measurements import TEMPERATURES, readings
 from .records import entries
 
 LABELS = {
@@ -165,6 +166,16 @@ def parse_cell(label, raw, subject, where, when):
     )
 
 
+def cell_facts(field, raw, name, where, when):
+    for key in TEMPERATURES:
+        if re.fullmatch(rf"(?:{LABELS[key]})(?:\s*[(（].*)?", field, re.I):
+            return readings(field, raw, key, name, where, when)
+    record = parse_cell(field, raw, name, where, when)
+    if not record or record["property"] in TEMPERATURES:
+        return []
+    return [record]
+
+
 def table_records(table, number, section, subject):
     headers = {}
     subjects_by_column = {}
@@ -225,8 +236,7 @@ def table_records(table, number, section, subject):
             if len(parts) != len(values):
                 continue
             for field, raw in zip(parts, values, strict=True):
-                record = parse_cell(field, raw, name, where, time[0] if time else "")
-                if record:
+                for record in cell_facts(field, raw, name, where, time[0] if time else ""):
                     record["original"] = value
                     if subjects_by_column and subjects_by_column.get(col) != subject:
                         record["ambiguous_subject"] = True

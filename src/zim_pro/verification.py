@@ -112,6 +112,25 @@ def retrieval_state(searches, *, capped=False, interrupted=False):
     return "searched" if any(s["hits"] for s in searches) else "no_hits"
 
 
+def paired_titles(question, pages):
+    """The user can request two named articles. Do not infer a translation."""
+    if not PAIR.search(question):
+        return None
+    pair = re.search(
+        r"(?:条目|條目)\s*([^，。？！]{1,64}?)\s*(?:和|与|與)\s*([^，。？！]{1,64}?)\s*(?:中|的)",
+        question,
+    )
+    if not pair:
+        return None
+    result = {}
+    for page in pages:
+        language = page["edition"].get("language", "")
+        name = pair[1] if language in {"zho", "zh", "chi", "cmn"} else pair[2]
+        if page["title"].casefold() == name.strip().casefold():
+            result[page["n"]] = (page["title"], None)
+    return result
+
+
 def subjects(question, title):
     """Map titles to a local alias set, never use model suggestions as proof."""
     for group in NAMES:
@@ -129,6 +148,8 @@ def mentions(text, name):
 
 
 def observations(question, pages, wanted):
+    from .measurements import condition_matches
+
     fuzzy = bool(FILAMENT.search(question))
     named = {group for _, group in matches(question)}
     property_names = {s.casefold() for variants in LABELS.values() for s in variants}
@@ -169,7 +190,12 @@ def observations(question, pages, wanted):
         and not REQUEST.search(question)
     ):
         return
-    if verified or (not fuzzy and REQUEST.search(question)):
+    pair = paired_titles(question, pages)
+    if pair is not None:
+        if not pair:
+            return
+        candidates = pair
+    elif verified or (not fuzzy and REQUEST.search(question)):
         candidates = verified or {
             n: (t, c)
             for n, (t, c) in candidates.items()
@@ -261,6 +287,7 @@ def observations(question, pages, wanted):
             if (
                 fact["property"] == "name"
                 or fact["property"] not in wanted
+                or not condition_matches(question, fact)
                 or fact["subject"] != page["title"]
             ):
                 continue
@@ -309,10 +336,11 @@ def adjudicate(question, pages, state, *, missing=()):
     values = defaultdict(set)
     covered = set()
     by_number = {p["n"]: p for p in pages}
+    pair = paired_titles(question, pages)
     for c in claims:
         lang = by_number[c["n"]]["edition"].get("language", "")
         covered.add((c["property"], lang))
-        values[subjects(question, c["subject"]), c["property"]].add(
+        values[("paired" if pair else subjects(question, c["subject"])), c["property"]].add(
             (c["value"], c["unit"], c["when"], c["qualifier"])
         )
     gap = wanted - {c["property"] for c in claims}
